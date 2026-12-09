@@ -311,3 +311,15 @@ button.danger{background:var(--crit)}
 @media print{body.print-qsc .top,body.print-qsc #qList,body.print-qsc .q-bar,body.print-qsc .q-cam,body.print-qsc #qBack{display:none!important}
   body.print-qsc main>section:not(#tab-qsc){display:none!important}body.print-qsc #tab-qsc{display:block!important}body.print-qsc .q-head{position:static}
   body.print-qsc .card{break-inside:avoid;border:0}body.print-qsc .q-opts button:not(.on){display:none}}
+/* ===== 휴대폰: 위 메뉴를 한 줄 가로 스크롤로 (매장 현장 QSC용) ===== */
+@media(max-width:700px){
+  .top{gap:6px 10px;padding:8px 12px}
+  .brand{flex:1 1 auto}.brand h1{font-size:16px}
+  .savebar{gap:6px}.savebar #undo,.savebar .save-state{display:none}
+  .tabs{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -12px;padding:0 12px}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:none;white-space:nowrap}
+  main{padding:12px 10px 80px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi .val{font-size:22px}
+}
