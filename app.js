@@ -961,8 +961,10 @@ const DATASETS = [
   {id: 'ar', name: '미수금', type: '가맹', who: '데스크오퍼레이션 · 가맹운영팀', desc: '가맹점별 월말 미수 잔액과 이달 회수액(회계 프로그램 엑셀을 그대로 올려도 됩니다).', cols: [['arBal', '미수 잔액(원)'], ['arCol', '이달 회수액(원)']], calc: v => (v.arBal || v.arCol) ? ['회수율', pct((v.arCol || 0) / ((v.arBal || 0) + (v.arCol || 0)))] : null},
 ];
 const TEAM_DS = ['labor', 'hr', 'attend', 'voc', 'facility', 'loss', 'promo', 'ar'], DESK_DS = ['labor', 'hr', 'attend', 'facility', 'ar'];
-function inTeam(s){   // 서버 portal_store_team 과 같은 규칙
-  const a = ORG.assign[s.id];
+function inTeam(s){   // 서버 portal_store_team 과 같은 규칙 (직영 조직은 직영 매장만, 가맹 조직은 가맹 매장만)
+  const a = ORG.assign[s.id], md = ORG.depts.find(x => x.id === ME.dept);
+  if (!['lead', 'staff'].includes(ME.role) || !md) return false;
+  if (['직영', '가맹'].includes(md.kind) && s.type !== md.kind) return false;
   if (ME.role === 'lead') { const mine = ORG.people.filter(p => p.dept === ME.dept).map(p => p.id), d = ORG.depts.find(x => x.id === ME.dept);
     return a ? mine.includes(a) : !!d && s.type === d.kind; }
   if (ME.role === 'staff') return a === ME.person;
