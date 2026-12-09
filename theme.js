@@ -1,5 +1,7 @@
 'use strict';
 /* 화면의 틀과 움직임만 다룹니다. 기능은 app.js 가 그대로 맡습니다.
+   움직임: 필터를 바꿀 때도 매번, 숫자판 자릿수 굴리기, 게이지 바늘이 호를 따라 이동,
+   메뉴 선택 알약이 미끄러짐, 제목 글자 드러내기, 화면에 들어올 때 판·표 줄이 차례로 등장, 스크롤 진행 선, 90점 이상 축하.
    - 화면 제목, 밝게/어둡게
    - 매출 차트: 지난 달 빗금 막대 + 고른 달 진한 막대, 평균 점선, 검은 말풍선, 막대가 자라는 움직임
    - 숫자판: 최근 달 작은 막대 / % 원형, 숫자 올라가기
@@ -13,16 +15,19 @@
   const cssv = n => getComputedStyle(d).getPropertyValue(n).trim();
 
   /* ---------- 움직임을 켤 때 ---------- */
-  let armedUntil = Date.now() + 15000, firstDone = false;   // 처음 데이터가 오기까지 넉넉히
-  const arm = (ms = 2500) => { armedUntil = Date.now() + ms; };
-  const armed = () => !reduce.matches && Date.now() < armedUntil;
+  let hushUntil = 0, gen = 0;   // 색만 바꿔 다시 그릴 때 잠깐 조용히 / 메뉴를 바꿀 때마다 판 등장 다시
+  const arm = () => { gen++; };
+  const armed = () => !reduce.matches && Date.now() > hushUntil;
 
   /* ---------- 화면 제목 · 메뉴 ---------- */
   let quiet = false;   // 색만 바꿔 다시 그릴 때는 움직임 없음
-  const setTitle = () => { const b = $('#tabs button.on'); if (!b) return; const t = b.textContent.trim(); title.textContent = t; document.title = `${t} · 운영본부 포털`; };
+  const setTitle = (show) => { const b = $('#tabs button.on'); if (!b) return; const t = b.textContent.trim(); document.title = `${t} · 운영본부 포털`;
+    if (title.dataset.t === t) return; title.dataset.t = t;
+    if (!show || reduce.matches) { title.textContent = t; return; }
+    title.innerHTML = `<span class="lab-sr">${t}</span>` + t.split(/(\s+)/).map((w, i) => /^\s+$/.test(w) ? w : `<span class="lw" aria-hidden="true"><span style="animation-delay:${i * 40}ms">${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></span>`).join(''); };
   $('#tabs').addEventListener('click', e => {
     if (!e.target.closest('button') || quiet) return;
-    arm(); setTimeout(() => { setTitle(); window.scrollTo(0, 0); }, 0);
+    arm(); setTimeout(() => { setTitle(true); window.scrollTo(0, 0); moveInd(); }, 0);
   }, true);
   document.addEventListener('click', e => { if (!quiet && e.target.closest('#orgView button, #inDs button')) arm(); }, true);
   setTitle();
@@ -30,7 +35,7 @@
   /* ---------- 밝게/어둡게 ---------- */
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-  function redraw(){ const b = $('#tabs button.on'); if (!b) return; quiet = true; try { b.click(); } finally { quiet = false; } }
+  function redraw(){ const b = $('#tabs button.on'); if (!b) return; quiet = true; hushUntil = Date.now() + 400; try { b.click(); } finally { quiet = false; } }
   function applyTheme(t, re){
     d.dataset.themeSet = t; d.dataset.theme = t === 'auto' ? (dark.matches ? 'dark' : 'light') : t;
     $('#themeBtn').setAttribute('aria-pressed', String(d.dataset.theme === 'dark'));
@@ -78,7 +83,9 @@
         if (o.scales.y) { o.scales.y.grid = Object.assign({}, o.scales.y.grid, {color: cssv('--line')}); o.scales.y.border = {display: false, dash: [3, 4]}; }
         if (o.scales.x) o.scales.x.ticks = Object.assign({}, o.scales.x.ticks, {color: ctx => ctx.index === sel ? cssv('--ink') : cssv('--ink3'), font: ctx => ({weight: ctx.index === sel ? '700' : '500'})});
       }
-      if (armed()) o.animation = {duration: 900, easing: 'easeOutQuart', delay: ctx => ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 55 + ctx.datasetIndex * 25 : 0};
+      if (armed()) o.animation = {duration: 1100, easing: 'easeOutBack', delay: ctx => ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 70 + ctx.datasetIndex * 35 : 0};
+      else o.animation = false;
+      o.transitions = Object.assign({}, o.transitions, {active: {animation: {duration: 250}}});
     },
     afterDatasetsDraw(chart){
       if (chart.canvas.id !== 'cTrend') return;
@@ -160,29 +167,121 @@
   };
   const seen = new WeakSet();
   const once = el => { if (seen.has(el)) return false; seen.add(el); return true; };
-  function animate(root){
-    // 판이 차례로 들어오기 (처음·메뉴 바꿀 때)
-    root.querySelectorAll('.tab.on .kpi, .tab.on .card, .tab.on .dn').forEach((el, i) => {
-      if (!once(el) || el.closest('dialog') || el.offsetParent === null) return;
-      el.style.animationDelay = Math.min(i, 10) * 45 + 'ms'; el.classList.add('v2-in');
-      el.addEventListener('animationend', () => { el.classList.remove('v2-in'); el.style.animationDelay = ''; }, {once: true});
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  /* 숫자판: 자릿수마다 위로 굴러 올라가기 (모션 29 숫자 롤링) */
+  function roll(el, delay){
+    const txt = el.textContent.trim(); if (!/\d/.test(txt)) return;
+    el.dataset.final = txt;
+    const ch = [...txt], nd = ch.filter(c => /\d/.test(c)).length;
+    el.innerHTML = `<span class="lab-sr">${esc(txt)}</span><span class="rw" aria-hidden="true">` + ch.map(c => /\d/.test(c)
+      ? `<span class="rd"><span class="rs">${'01234567890123456789'.split('').map(x => `<span>${x}</span>`).join('')}</span><span class="rg">${c}</span></span>` : `<span>${esc(c)}</span>`).join('') + '</span>';
+    el.querySelectorAll('.rd').forEach((d, i) => {
+      const n = +d.lastChild.textContent + 10;
+      d.firstChild.animate([{transform: 'translateY(0)'}, {transform: `translateY(${-n}em)`}], {duration: 900 + (nd - i) * 110, delay: delay + i * 45, easing: 'cubic-bezier(.2,1.25,.35,1)', fill: 'both'});
     });
-    // 숫자
-    root.querySelectorAll('.kpi .val, .cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, #dashGauge .gnum, .it .pts').forEach((el, i) => {
+  }
+  /* 게이지: 바늘(손잡이)이 호를 따라 이동, 눈금이 차례로 켜지고 숫자가 따라 오름 */
+  const backOut = t => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+  function gauge(svg){
+    const m = (svg.getAttribute('aria-label') || '').match(/([\d.]+)점/); if (!m) return;
+    const p = Math.max(0, Math.min(100, +m[1])) / 100, cx = 140, cy = 140, r = 104, L = Math.PI * r;
+    const arc = svg.querySelectorAll('path')[1], knob = svg.querySelector('.gk'), num = svg.querySelector('.gnum'), ticks = [...svg.querySelectorAll('line')];
+    if (!arc || !knob || !num) return;
+    const final = num.textContent, target = parseFloat(final) || 0, on = ticks.map(t => +t.getAttribute('stroke-opacity') > .5);
+    const dur = 1500; let t0 = null;
+    const draw = q => {
+      arc.setAttribute('stroke-dasharray', `${(L * q).toFixed(1)} ${L.toFixed(1)}`);
+      const a = Math.PI * (1 - Math.min(1, q)); knob.setAttribute('cx', (cx + r * Math.cos(a)).toFixed(1)); knob.setAttribute('cy', (cy - r * Math.sin(a)).toFixed(1));
+      ticks.forEach((t, i) => { if (on[i]) t.setAttribute('stroke-opacity', i / 30 <= q + 1e-6 ? '.9' : '.28'); });
+    };
+    draw(0); num.textContent = '0';
+    const step = now => {
+      if (!svg.isConnected) return;
+      if (t0 == null) t0 = now + 200;
+      const k = Math.max(0, Math.min(1, (now - t0) / dur));
+      draw(p * Math.max(0, backOut(k)));
+      num.textContent = k < 1 ? Math.round(target * easeOut(k)) : final;
+      if (k < 1) requestAnimationFrame(step);
+      else if (p >= .9) { try { if (!sessionStorage.getItem('lab:cheer')) { sessionStorage.setItem('lab:cheer', '1'); confetti(svg); } } catch (e) {} }
+    };
+    requestAnimationFrame(step);
+  }
+  /* 90점 이상: 색종이 (모션 21, 세션에 한 번) */
+  function confetti(anchor){
+    const b = anchor.getBoundingClientRect(), x0 = b.left + b.width / 2, y0 = b.top + b.height * .55, cs = ['#141414', '#8a8a86', '#3ddc84', '#f5b301', '#e5484d'];
+    for (let i = 0; i < 36; i++) {
+      const c = document.createElement('i'); c.className = 'lab-conf'; c.style.background = cs[i % cs.length]; c.style.left = x0 + 'px'; c.style.top = y0 + 'px'; document.body.appendChild(c);
+      const a = Math.random() * Math.PI * 2, dd = 70 + Math.random() * 110;
+      c.animate([{transform: 'translate(-50%,-50%) rotate(0)', opacity: 1}, {transform: `translate(${Math.cos(a) * dd}px,${Math.sin(a) * dd - 40}px) rotate(${Math.random() * 540}deg)`, opacity: 0}], {duration: 1000, easing: EASE}).onfinish = () => c.remove();
+    }
+  }
+  const pop = (el, delay = 0) => el.animate([{transform: 'scale(.6)', opacity: 0}, {transform: 'scale(1.15)', opacity: 1, offset: .6}, {transform: 'scale(1)'}], {duration: 420, delay, easing: EASE, fill: 'backwards'});
+  const rise = (el, delay = 0, y = 14) => el.animate([{opacity: 0, transform: `translateY(${y}px)`}, {opacity: 1, transform: 'none'}], {duration: 520, delay, easing: EASE, fill: 'backwards'});
+  /* 화면에 들어올 때 등장 (모션 37 페이드 업 · 41 스케일 인 · 43 스태거) */
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return; io.unobserve(e.target); const el = e.target;
+    el.classList.remove('lab-pre'); el.classList.add('lab-in');
+    el.addEventListener('animationend', () => el.classList.remove('lab-in'), {once: true});
+  }), {rootMargin: '0px 0px -6% 0px'}) : null;
+  const cardGen = new WeakMap();
+  function animate(root){
+    // 판: 메뉴를 바꿀 때마다 화면에 들어오는 순서대로
+    let vis = 0;
+    root.querySelectorAll('.tab.on .kpi, .tab.on .card, .tab.on .dn').forEach(el => {
+      if (cardGen.get(el) === gen || el.closest('dialog') || el.offsetParent === null) return; cardGen.set(el, gen);
+      const r = el.getBoundingClientRect();
+      if (io && r.top > innerHeight) { el.classList.add('lab-pre'); io.observe(el); return; }
+      el.style.animationDelay = Math.min(vis++, 10) * 55 + 'ms'; el.classList.add('lab-in');
+      el.addEventListener('animationend', () => { el.classList.remove('lab-in'); el.style.animationDelay = ''; }, {once: true});
+    });
+    // 숫자판 숫자: 자릿수 굴리기 / 나머지 숫자: 올라가기
+    root.querySelectorAll('.kpi .val').forEach((el, i) => { if (once(el)) roll(el, i * 70); });
+    root.querySelectorAll('.cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, .it .pts, #tab-dash .tbl tbody tr:nth-child(-n+40) td').forEach((el, i) => {
       if (!once(el)) return;
       const tn = [...el.childNodes].find(n => n.nodeType === 3 && NUM.test(n.nodeValue));
-      if (tn && !(el.tagName === 'text' && !/^\s*-?\d+(\.\d+)?\s*$/.test(tn.nodeValue))) countText(tn, Math.min(i, 12) * 30);
+      if (tn && !(el.tagName === 'text' && !/^\s*-?\d+(\.\d+)?\s*$/.test(tn.nodeValue))) countText(tn, Math.min(i, 40) * 12);
     });
+    // 오름·내림 알약, 태그: 톡 튀기
+    root.querySelectorAll('.tab.on .up, .tab.on .down, .tab.on .risk .tag, .tab.on .gr').forEach((el, i) => { if (once(el) && el.offsetParent) pop(el, 200 + Math.min(i, 30) * 25); });
+    // 표 줄: 차례로 올라오기
+    root.querySelectorAll('.tab.on .tbl tbody tr').forEach(tr => {
+      if (!once(tr) || tr.querySelector('input, select, textarea')) return; const i = tr.sectionRowIndex; if (i > 40) return;
+      rise(tr, Math.min(i, 40) * 22, 10);
+    });
+    // 주의 매장 카드: 차례로 커지며
+    root.querySelectorAll('.tab.on .risk').forEach((el, i) => { if (once(el)) el.animate([{opacity: 0, transform: 'scale(.92)'}, {opacity: 1, transform: 'none'}], {duration: 480, delay: Math.min(i, 24) * 35, easing: EASE, fill: 'backwards'}); });
     // 막대·원
     root.querySelectorAll('.mini i, .bullet i, .bar2 i, .tbl .bar, .kviz .kb').forEach((el, i) => {
       if (!once(el)) return;
-      if (el.tagName === 'rect') { el.style.transformBox = 'fill-box'; el.style.transformOrigin = 'bottom'; el.animate([{transform: 'scaleY(0)'}, {transform: 'scaleY(1)'}], {duration: 800, delay: 120 + i * 60, easing: EASE, fill: 'backwards'}); }
-      else grow(el, Math.min(i, 30) * 18);
+      if (el.tagName === 'rect') { el.style.transformBox = 'fill-box'; el.style.transformOrigin = 'bottom'; el.animate([{transform: 'scaleY(0)'}, {transform: 'scaleY(1.08)', offset: .75}, {transform: 'scaleY(1)'}], {duration: 900, delay: 300 + i * 80, easing: EASE, fill: 'backwards'}); }
+      else grow(el, 150 + Math.min(i, 30) * 22);
     });
-    root.querySelectorAll('svg circle[stroke-dasharray]').forEach((c, i) => { if (once(c)) fill(c, Math.min(i, 12) * 40); });
-    root.querySelectorAll('#dashGauge path[stroke-dasharray]').forEach(c => { if (once(c)) fill(c, 100); });
-    root.querySelectorAll('#dashGauge .gk').forEach(k => { if (once(k)) k.animate([{opacity: 0, transform: 'scale(.4)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 400, delay: 950, easing: EASE, fill: 'backwards'}); });
+    root.querySelectorAll('svg circle[stroke-dasharray]').forEach((c, i) => { if (once(c)) fill(c, 250 + Math.min(i, 12) * 60); });
+    root.querySelectorAll('#dashGauge svg.gauge').forEach(g => { if (once(g)) gauge(g); });
+    // 주의 매장 수 배지 (모션 10)
+    const rc = $('#riskCount'); if (rc && rc.textContent && rc.dataset.was !== rc.textContent) { rc.dataset.was = rc.textContent; pop(rc, 300); }
   }
+
+  /* ---------- 메뉴: 선택 알약이 미끄러져 따라감 (모션 32·35) ---------- */
+  const tabs = $('#tabs'), ind = document.createElement('i'); ind.className = 'lab-ind'; ind.setAttribute('aria-hidden', 'true'); tabs.prepend(ind);
+  function moveInd(){
+    const b = tabs.querySelector('button.on');
+    if (!b || b.offsetParent === null) { ind.style.opacity = 0; return; }
+    ind.style.opacity = 1; ind.style.width = b.offsetWidth + 'px'; ind.style.height = b.offsetHeight + 'px';
+    ind.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`;
+  }
+  ind.style.transition = 'none'; moveInd(); requestAnimationFrame(() => requestAnimationFrame(() => { ind.style.transition = ''; }));
+  new MutationObserver(rs => { if (rs.some(r => r.target !== ind)) moveInd(); }).observe(tabs, {subtree: true, attributes: true, attributeFilter: ['class', 'hidden']});
+  addEventListener('resize', moveInd);
+
+  /* ---------- 스크롤: 맨 위 진행 선 (모션 17·44), 위 바 줄어들기 (모션 39) ---------- */
+  const prog = document.createElement('div'); prog.className = 'lab-prog'; prog.setAttribute('aria-hidden', 'true'); document.body.appendChild(prog);
+  const top = $('#topbar'); let sq = false;
+  addEventListener('scroll', () => { if (sq) return; sq = true; requestAnimationFrame(() => {
+    sq = false; const h = document.documentElement.scrollHeight - innerHeight;
+    prog.style.transform = `scaleX(${h > 0 ? Math.min(1, scrollY / h) : 0})`;
+    if (top) top.classList.toggle('lab-scrolled', scrollY > 8);
+  }); }, {passive: true});
 
   /* ---------- 화면이 다시 그려질 때 ---------- */
   let queued = false;
@@ -190,10 +289,9 @@
     if (queued) return; queued = true;
     queueMicrotask(() => {
       queued = false;
-      kpiViz();
+      kpiViz(); moveInd();
       if (!armed()) return;
       animate($('main'));
-      if (!firstDone && $('#kpis .kpi')) { firstDone = true; arm(1500); }
     });
   }).observe($('main'), {childList: true, subtree: true});
 })();
