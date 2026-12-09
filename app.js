@@ -13,7 +13,7 @@ const median = a => { const s = a.filter(x => x != null && isFinite(x)).sort((x,
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); }
 /* ================= 슈퍼베이스 연결 · 로그인한 사람 ================= */
 let SBC = null, CFG = null, ME = null;   // ME = {user_id, login, name, role, person, dept, special, perms:Set}
-const LAB = !!window.PORTAL_LAB;   // 테스트 판(/lab/)에서만 켜지는 새 기능: 수치 근거 화면, 업무 캘린더, 업무 기한 감점
+const LAB = true;   // 수치 근거 화면·업무 캘린더·업무 기한 감점·주의 매장 보고서 (2026-12-09 적용). 끄려면 false
 const ROLE_NAME = {admin: '관리자', head: '본부장', ceo: '대표', lead: '팀장', staff: '팀원', system: '수집 PC'};
 // 직급별 권한 (실제 막는 것은 슈퍼베이스의 권한 검사 함수·RLS. 화면은 같은 규칙으로 버튼을 숨긴다)
 const PERMS = {
@@ -2206,7 +2206,7 @@ async function aiAnswer(id, q){
   } catch (e) { if (AI.view !== 'store:' + id) return; box.innerHTML = aiErr(e.message, true); box.querySelector('[data-retry]').onclick = () => aiAnswer(id, q); }
 }
 
-/* ================= [테스트 판] 업무 기한 · 캘린더 · 수치 근거 =================
+/* ================= 업무 기한 · 캘린더 · 수치 근거 =================
    업무 지시(ORG.tasks)를 그대로 씁니다. 새 표는 없습니다.
    완료 = ‘완료 보고’(또는 ‘총괄 확인’)로 옮긴 날 (업무 기록 log 에서 읽음). */
 const TASK_PEN = {h: 3, m: 2, l: 1}, TASK_PEN_MAX = 10;

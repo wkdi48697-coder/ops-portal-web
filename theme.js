@@ -10,10 +10,12 @@
 (() => {
   const d = document.documentElement, $ = s => document.querySelector(s);
   const SR = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap';
-  if (!document.querySelector('link[href*="motion.css"]')) {   // 옛 화면이 캐시에 남아 motion.css 를 안 불렀을 때
+  // 옛 화면이 캐시에 남아 새 모양 파일을 안 불렀을 때 스스로 붙임
+  [['motion.css', '20261209feat'], ['features.css', '20261209feat']].forEach(([f, v]) => {
+    if (document.querySelector(`link[href*="${f}"]`)) return;
     const me = document.currentScript, l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = new URL('motion.css?v=20261209fix', me ? me.src : location.href).href; document.head.appendChild(l);
-  }
+    l.href = new URL(`${f}?v=${v}`, me ? me.src : location.href).href; document.head.appendChild(l);
+  });
   const title = $('#pageTitle');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const EASE = 'cubic-bezier(.23,1,.32,1)';
@@ -290,8 +292,8 @@
     if (top) top.classList.toggle('lab-scrolled', scrollY > 8);
   }); }, {passive: true});
 
-  /* ---------- [테스트 판] 마우스를 올리거나 누르면 다시 움직이기 ---------- */
-  if (window.PORTAL_LAB) {
+  /* ---------- 마우스를 올리거나 누르면 다시 움직이기 ---------- */
+  {
     const lastRun = new WeakMap();
     const again = (els, fn) => els.forEach((el, i) => { el.getAnimations().forEach(a => a.cancel()); fn(el, i); });
     function replay(card){
