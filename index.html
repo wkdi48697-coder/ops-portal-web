@@ -3,38 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>직영·가맹운영본부 포털</title>
-<link rel="stylesheet" href="app.css?v=20261209free">
+<title>직영·가맹운영본부 포털 (새 화면)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="app.css?v=20261209main">
+<link rel="stylesheet" href="theme.css?v=20261209main">
+<script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p='mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <div class="eyebrow">생활맥주 · 데일리비어</div>
-    <h1>직영·가맹운영본부 포털</h1>
-  </div>
-  <nav class="tabs" id="tabs">
-    <button data-tab="dash" class="on">대시보드</button>
-    <button data-tab="org">조직·R&amp;R·KPI</button>
-    <button data-tab="assign" data-perm="assign.edit">매장 배정</button>
-    <button data-tab="qsc" data-perm="qsc.view">QSC 점검</button>
-    <button data-tab="comms" data-perm="comms.view">점주 소통</button>
-    <button data-tab="input" data-perm="input.edit">입력·업로드</button>
-    <button data-tab="report" data-perm="report.view">보고서</button>
-    <button data-tab="data" data-perm="data.map">데이터 연결</button>
-    <button data-tab="settings" data-perm="users">설정</button>
-  </nav>
-  <div class="savebar">
-    <button id="undo" class="ghost" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button>
-    <span id="saveState" class="save-state">불러오는 중…</span>
-    <span class="who" id="whoAmI"></span>
-    <button id="logout" class="ghost hidden">로그아웃</button>
-  </div>
-</header>
 
 <!-- 로그인 -->
 <div id="login" class="login hidden" role="dialog" aria-labelledby="loginTitle">
   <form class="login-card" id="loginForm">
-    <div class="eyebrow">생활맥주 · 데일리비어</div>
+    <span class="mark" aria-hidden="true">생</span>
     <h2 id="loginTitle">직영·가맹운영본부 포털</h2>
     <p class="desc" id="loginDesc">발급받은 아이디와 비밀번호로 로그인하세요.</p>
     <label for="lgName" class="hidden" id="lgNameL">이름</label><input id="lgName" type="text" class="hidden" autocomplete="name">
@@ -47,6 +28,32 @@
   </form>
 </div>
 
+<div class="shell">
+<aside class="rail" id="side" aria-label="메뉴">
+  <nav class="tabs" id="tabs">
+    <button data-tab="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="4.5" rx="2"/><rect x="13.5" y="11" width="7" height="9.5" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/></svg><span>대시보드</span></button>
+    <button data-tab="org"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="4.5" rx="1.5"/><rect x="3" y="16" width="6" height="4.5" rx="1.5"/><rect x="15" y="16" width="6" height="4.5" rx="1.5"/><path d="M12 8v4M6 16v-2.5h12V16"/></svg><span>조직·R&amp;R·KPI</span></button>
+    <button data-tab="assign" data-perm="assign.edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8M10 20v-4.5h4V20"/></svg><span>매장 배정</span></button>
+    <button data-tab="qsc" data-perm="qsc.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 3.5h6v3H9zM8.5 13l2.3 2.3L15.5 11"/></svg><span>QSC 점검</span></button>
+    <button data-tab="comms" data-perm="comms.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 9h7M8.5 12h4.5"/></svg><span>점주 소통</span></button>
+    <button data-tab="input" data-perm="input.edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 14.5v3a2.5 2.5 0 0 0 2.5 2.5h10a2.5 2.5 0 0 0 2.5-2.5v-3"/></svg><span>입력·업로드</span></button>
+    <button data-tab="report" data-perm="report.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v10A2.5 2.5 0 0 1 15.5 20.5h-9A2.5 2.5 0 0 1 4 18V6a2.5 2.5 0 0 1 2.5-2.5z"/><path d="M13.5 3.5V8H18M8 12.5h8M8 16h5"/></svg><span>보고서</span></button>
+    <button data-tab="data" data-perm="data.map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v3.8h-3.8M5.5 20.5v-3.8h3.8"/></svg><span>데이터 연결</span></button>
+    <button data-tab="settings" data-perm="users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6"/></svg><span>설정</span></button>
+  </nav>
+  <div class="rail-foot"><button type="button" class="themebtn" id="themeBtn" aria-label="밝게/어둡게 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg><span>밝게/어둡게</span></button></div>
+</aside>
+<div class="page">
+  <div class="topbar" id="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">생</span><div><b>운영본부 포털</b><small>생활맥주 직영·가맹</small></div></div>
+    <h1 id="pageTitle">대시보드</h1>
+    <div class="savebar">
+      <button id="undo" class="ghost" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button>
+      <span id="saveState" class="save-state">불러오는 중…</span>
+      <span class="who" id="whoAmI"></span>
+      <button id="logout" class="ghost hidden">로그아웃</button>
+    </div>
+  </div>
 <main>
   <!-- 대시보드 -->
   <section id="tab-dash" class="tab on">
@@ -60,18 +67,22 @@
     <div id="dashEmpty" class="empty hidden">아직 수집된 데이터가 없습니다. <b>데이터 연결</b> 탭에서 <b>지금 갱신</b>을 누르세요.</div>
     <div id="dashBody">
       <div class="kpis" id="kpis"></div>
-      <div class="grid2">
+      <div class="grid-g">
+        <div class="card gauge-card">
+          <div class="card-h"><h3>팀 평가 점수</h3><span class="hint" id="dashGaugeSub"></span></div>
+          <div id="dashGauge"></div>
+        </div>
         <div class="card">
           <div class="card-h"><h3>월별 매출 추이</h3><div class="legend" id="trendLegend"></div></div>
           <p class="desc" id="trendDesc"></p>
           <div class="fig" style="height:300px"><canvas id="cTrend"></canvas></div>
         </div>
-        <div class="card">
+      </div>
+      <div class="card">
           <div class="card-h"><h3>조직·담당자별 성과</h3></div>
           <p class="desc">선택한 달 기준. 일평균 증감은 점포당 하루 매출을 전월과 비교한 값입니다.</p>
           <div class="scroll"><table class="tbl" id="tPeople"></table></div>
         </div>
-      </div>
       <div class="card">
         <div class="card-h"><h3>주의 매장</h3><span class="pill" id="riskCount"></span></div>
         <p class="desc">일평균 매출이 전월보다 15% 이상 줄었거나, 동원 배송이 없거나 비율이 낮거나(구매 이탈 의심), 엑셀에 폐점위기·장기휴무로 표시된 매장입니다.</p>
@@ -325,6 +336,8 @@
     </div>
   </section>
 </main>
+</div>
+</div>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <dialog id="dlgRefresh" class="refresh-dlg" aria-labelledby="rfTitle">
@@ -339,6 +352,7 @@
 <script src="chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=20261209free"></script>
+<script src="app.js?v=20261209main"></script>
+<script src="theme.js?v=20261209main"></script>
 </body>
 </html>

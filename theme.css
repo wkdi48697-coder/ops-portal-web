@@ -1,5 +1,5 @@
 /*
-새 화면(v2) — ../app.css 위에 덮어 씁니다. 기능 화면의 모양은 app.css를 이어받고 틀·색·글꼴·여백·움직임만 바꿉니다.
+app.css 위에 덮어 씁니다. 기능 화면의 모양은 app.css를 이어받고 틀·색·글꼴·여백·움직임만 바꿉니다.
 
 방향   흑백 대시보드. 판의 명암(검정·흰색·회색)으로 위계를 만들고, 색은 오름(초록)·내림(빨강)·경고에만 쓴다.
 판     크게 둥근 판. 첫 숫자판은 검정, 다음은 흰색, 나머지는 회색.
@@ -70,8 +70,6 @@ html[data-theme="dark"] .rail .tabs button.on{background:#f1f1ef;color:#121212}
 .who-btn{border-radius:999px!important;background:var(--card)!important;border:1px solid var(--line)!important;color:var(--ink2)!important;font-size:12.5px;padding:6px 14px;min-height:36px}
 .who-btn b{color:var(--ink)}
 #logout{border-radius:999px;background:var(--acc);color:var(--acc-ink);border:0;font-size:12.5px;min-height:36px;padding:6px 16px}
-.old-link{font-size:12px;color:var(--ink3);text-decoration:none;padding:0 4px}
-.old-link:hover{color:var(--ink);text-decoration:underline}
 main{max-width:1560px;width:100%;margin:0;padding:4px 28px 64px 0}
 
 /* ---------- 버튼·입력 ---------- */
@@ -194,7 +192,7 @@ dialog[open]{animation:dlgIn .24s var(--ease-out)}
   .topbar h1{display:none}
   .brand small{display:none}
   main{padding:4px 12px 96px}
-  .savebar #undo,.old-link{display:none}
+  .savebar #undo{display:none}
   .q-head{top:62px}
 }
 @media(max-width:700px){
