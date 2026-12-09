@@ -9,6 +9,11 @@
    움직임은 처음 열 때와 메뉴(또는 조직 화면의 보기)를 바꿀 때만. 필터를 바꿀 때마다 움직이면 느리게 느껴져서 뺌. */
 (() => {
   const d = document.documentElement, $ = s => document.querySelector(s);
+  const SR = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap';
+  if (!document.querySelector('link[href*="motion.css"]')) {   // 옛 화면이 캐시에 남아 motion.css 를 안 불렀을 때
+    const me = document.currentScript, l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = new URL('motion.css?v=20261209fix', me ? me.src : location.href).href; document.head.appendChild(l);
+  }
   const title = $('#pageTitle');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const EASE = 'cubic-bezier(.23,1,.32,1)';
@@ -24,7 +29,7 @@
   const setTitle = (show) => { const b = $('#tabs button.on'); if (!b) return; const t = b.textContent.trim(); document.title = `${t} · 운영본부 포털`;
     if (title.dataset.t === t) return; title.dataset.t = t;
     if (!show || reduce.matches) { title.textContent = t; return; }
-    title.innerHTML = `<span class="lab-sr">${t}</span>` + t.split(/(\s+)/).map((w, i) => /^\s+$/.test(w) ? w : `<span class="lw" aria-hidden="true"><span style="animation-delay:${i * 40}ms">${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></span>`).join(''); };
+    title.innerHTML = `<span class="lab-sr" style="${SR}">${t}</span>` + t.split(/(\s+)/).map((w, i) => /^\s+$/.test(w) ? w : `<span class="lw" aria-hidden="true" style="display:inline-block;overflow:hidden;vertical-align:bottom"><span style="display:inline-block;animation-delay:${i * 40}ms">${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></span>`).join(''); };
   $('#tabs').addEventListener('click', e => {
     if (!e.target.closest('button') || quiet) return;
     arm(); setTimeout(() => { setTitle(true); window.scrollTo(0, 0); moveInd(); }, 0);
@@ -173,8 +178,9 @@
     const txt = el.textContent.trim(); if (!/\d/.test(txt)) return;
     el.dataset.final = txt;
     const ch = [...txt], nd = ch.filter(c => /\d/.test(c)).length;
-    el.innerHTML = `<span class="lab-sr">${esc(txt)}</span><span class="rw" aria-hidden="true">` + ch.map(c => /\d/.test(c)
-      ? `<span class="rd"><span class="rs">${'01234567890123456789'.split('').map(x => `<span>${x}</span>`).join('')}</span><span class="rg">${c}</span></span>` : `<span>${esc(c)}</span>`).join('') + '</span>';
+    const cell = 'display:inline-block;height:1em;line-height:1em;vertical-align:top', blk = 'display:block;height:1em;line-height:1em';
+    el.innerHTML = `<span class="lab-sr" style="${SR}">${esc(txt)}</span><span class="rw" aria-hidden="true" style="display:inline-block;white-space:nowrap">` + ch.map(c => /\d/.test(c)
+      ? `<span class="rd" style="${cell};overflow:hidden"><span class="rs" style="display:block">${'01234567890123456789'.split('').map(x => `<span style="${blk}">${x}</span>`).join('')}</span><span class="rg" style="display:none">${c}</span></span>` : `<span style="${cell}">${esc(c)}</span>`).join('') + '</span>';
     el.querySelectorAll('.rd').forEach((d, i) => {
       const n = +d.lastChild.textContent + 10;
       d.firstChild.animate([{transform: 'translateY(0)'}, {transform: `translateY(${-n}em)`}], {duration: 900 + (nd - i) * 110, delay: delay + i * 45, easing: 'cubic-bezier(.2,1.25,.35,1)', fill: 'both'});
