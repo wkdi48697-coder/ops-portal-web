@@ -81,6 +81,7 @@ function normalize(o){
   o.grades = o.grades || [];
   o.scores = o.scores || {};   // {월: {조직id: {v: {KPI id: 점수}, note, locked}}}
   o.tasks = o.tasks || [];     // 업무 지시
+  o.targets = o.targets && typeof o.targets === 'object' ? o.targets : {};   // 매장 월 매출 목표 {월: {매장id: 원}} — 본부장이 정함
   return o;
 }
 function setSave(t, cls){ const e = $('#saveState'); e.textContent = t; e.className = 'save-state ' + (cls || ''); }
@@ -97,7 +98,7 @@ function scheduleSave(){
   saveTimer = setTimeout(saveNow, 500);
 }
 // 마지막으로 받은 판(BASE)과 지금(ORG)의 차이만 슈퍼베이스에 보낸다. 권한 밖의 변경은 서버가 막는다.
-const STRUCT = o => ({title: o.title, goal: o.goal, grades: o.grades, cats: o.cats, people: o.people, depts: o.depts, draftApplied: !!o.draftApplied, source: o.source});
+const STRUCT = o => ({title: o.title, goal: o.goal, grades: o.grades, cats: o.cats, people: o.people, depts: o.depts, draftApplied: !!o.draftApplied, source: o.source, targets: o.targets || {}});
 let saving = false;
 async function saveNow(){
   if (saving) { scheduleSave(); return; }
@@ -168,6 +169,7 @@ function renderAll(){
   if (tab === 'data') renderData();
   if (tab === 'why' && LAB) renderWhy();
   if (tab === 'risk' && LAB) renderRisk();
+  if (window.DR_RENDER) window.DR_RENDER();   // 가안(테스트 판) 화면만 — 원래 사이트에는 없음
 }
 
 /* ================= 끌어 놓기 도우미 ================= */
@@ -2533,4 +2535,13 @@ async function enter(){
   const {data: {session}} = await SBC.auth.getSession();
   if (session) await enter(); else showLogin();
 })();
+/* 가안(테스트 판 /a/ /b/ /c/ /d/)이 화면을 붙일 때 쓰는 연결. 원래 사이트는 이 값을 쓰지 않습니다. */
+if (window.PORTAL_DRAFT) window.APP = {
+  get DATA(){ return DATA; }, get ORG(){ return ORG; }, get INPUTS(){ return INPUTS; }, get ME(){ return ME; }, get SBC(){ return SBC; },
+  get tab(){ return tab; }, set tab(v){ tab = v; }, get evTeam(){ return evTeam; }, set evTeam(v){ evTeam = v; },
+  $, CMX, GR, LANES, TASK_PEN, TASK_ST, aiStore, autoRule, can, delta, deptName, deptOf, editTask, eok, grade, linkOf, median, mutate, openRisk,
+  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc,
+};
+// 내 컴퓨터(localhost)에서 가짜 자료로 화면 점검할 때만
+if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); };
 }
