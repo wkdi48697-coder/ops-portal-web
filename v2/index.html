@@ -4,10 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>직영·가맹운영본부 포털 (새 화면)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..800&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="../app.css?v=20261209r">
-<link rel="stylesheet" href="theme.css?v=1">
-<script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p=localStorage.getItem('v2:pal')||'mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
+<link rel="stylesheet" href="theme.css?v=2">
+<script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p='mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
 </head>
 <body>
 
@@ -28,8 +29,7 @@
 </div>
 
 <div class="shell">
-<aside class="side" id="side" aria-label="메뉴">
-  <div class="brand"><span class="mark" aria-hidden="true">생</span><div><b>운영본부 포털</b><small>생활맥주 직영·가맹</small></div></div>
+<aside class="rail" id="side" aria-label="메뉴">
   <nav class="tabs" id="tabs">
     <button data-tab="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="4.5" rx="2"/><rect x="13.5" y="11" width="7" height="9.5" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/></svg><span>대시보드</span></button>
     <button data-tab="org"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="4.5" rx="1.5"/><rect x="3" y="16" width="6" height="4.5" rx="1.5"/><rect x="15" y="16" width="6" height="4.5" rx="1.5"/><path d="M12 8v4M6 16v-2.5h12V16"/></svg><span>조직·R&amp;R·KPI</span></button>
@@ -41,26 +41,18 @@
     <button data-tab="data" data-perm="data.map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3.5v3.8h-3.8M5.5 20.5v-3.8h3.8"/></svg><span>데이터 연결</span></button>
     <button data-tab="settings" data-perm="users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6"/></svg><span>설정</span></button>
   </nav>
-  <div class="side-foot">
-    <div class="look" role="group" aria-label="화면 밝기">
-      <button type="button" class="lk" data-theme-set="light" aria-pressed="false">밝게</button><button type="button" class="lk" data-theme-set="dark" aria-pressed="false">어둡게</button><button type="button" class="lk" data-theme-set="auto" aria-pressed="false">자동</button>
-    </div>
-    <div class="swatches" role="group" aria-label="강조 색">
-      <button type="button" class="sw" data-pal="mono" title="먹색" aria-label="먹색"></button><button type="button" class="sw" data-pal="amber" title="호박" aria-label="호박색"></button><button type="button" class="sw" data-pal="ocean" title="바다" aria-label="바다색"></button><button type="button" class="sw" data-pal="sage" title="숲" aria-label="숲색"></button>
-    </div>
-    <span class="who" id="whoAmI"></span>
-    <button id="logout" class="ghost hidden">로그아웃</button>
-    <a class="old-link" href="../">이전 화면으로</a>
-  </div>
+  <div class="rail-foot"><button type="button" class="themebtn" id="themeBtn" aria-label="밝게/어둡게 바꾸기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg><span>밝게/어둡게</span></button></div>
 </aside>
-<div class="scrim" id="scrim"></div>
 <div class="page">
   <div class="topbar" id="topbar">
-    <button type="button" class="ghost menu-btn" id="menuBtn" aria-label="메뉴 열기" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="brand"><span class="mark" aria-hidden="true">생</span><div><b>운영본부 포털</b><small>생활맥주 직영·가맹</small></div></div>
     <h1 id="pageTitle">대시보드</h1>
     <div class="savebar">
       <button id="undo" class="ghost" title="되돌리기 (Ctrl+Z)" disabled>↶ 되돌리기</button>
       <span id="saveState" class="save-state">불러오는 중…</span>
+      <span class="who" id="whoAmI"></span>
+      <button id="logout" class="ghost hidden">로그아웃</button>
+      <a class="old-link" href="../">이전 화면</a>
     </div>
   </div>
 <main>
@@ -358,6 +350,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="../app.js?v=20261209r"></script>
-<script src="v2.js?v=1"></script>
+<script src="v2.js?v=2"></script>
 </body>
 </html>
