@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>직영·가맹운영본부 포털</title>
-<link rel="stylesheet" href="app.css?v=20261209s">
+<link rel="stylesheet" href="app.css?v=20261209t">
 </head>
 <body>
 <header class="top">
@@ -200,7 +200,7 @@
 
   <!-- 점주 소통 (노션) -->
   <section id="tab-comms" class="tab">
-    <div class="card hidden" id="cmSetup"></div>
+    <div id="cmForm" class="hidden"></div>
     <div id="cmMain" class="hidden">
       <div class="filters">
         <label>기간 <input type="date" id="cmFrom"> ~ <input type="date" id="cmTo"></label>
@@ -208,8 +208,9 @@
         <input type="search" id="cmQ" placeholder="매장·내용 검색">
         <span class="hint" id="cmSync"></span>
         <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-          <a class="btn-like ghost-like" id="cmOpen" target="_blank" rel="noopener">노션에 새 기록 쓰기 ↗</a>
-          <button type="button" id="cmPull">노션에서 가져오기</button>
+          <a class="btn-like ghost-like hidden" id="cmOpen" target="_blank" rel="noopener">노션 열기 ↗</a>
+          <button type="button" class="ghost hidden" id="cmPull">노션에서 가져오기</button>
+          <button type="button" id="cmNew">+ 소통 기록</button>
         </span>
       </div>
       <div class="kpis" id="cmKpis"></div>
@@ -220,7 +221,7 @@
       <div class="grid-rep" id="cmRep">
         <div class="card rep-list">
           <div class="card-h"><h3>소통 보고서</h3></div>
-          <div class="filters" style="margin:8px 0" id="cmRepMake"><button type="button" id="cmRepGo">위 기간으로 보고서 만들기</button></div>
+          <div class="filters" style="margin:8px 0" id="cmRepMake"><button type="button" id="cmRepGo">위 기간 기록으로 보고서 만들기</button></div>
           <p class="desc" id="cmAi"></p>
           <div id="cmRepList" class="rep-items"></div>
         </div>
@@ -230,6 +231,7 @@
         </div>
       </div>
     </div>
+    <div class="card hidden" id="cmSetup"></div>
   </section>
 
   <!-- 입력·업로드 -->
@@ -336,6 +338,6 @@
 <script src="chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=20261209s"></script>
+<script src="app.js?v=20261209t"></script>
 </body>
 </html>

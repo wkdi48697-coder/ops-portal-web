@@ -323,3 +323,13 @@ button.danger{background:var(--crit)}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .kpi .val{font-size:22px}
 }
+/* ===== 점주 소통 작성 ===== */
+.ce-lab{display:block;font-size:12px;color:var(--ink2);margin:12px 0 4px}
+#cmForm input[type=text]{width:100%}
+#cmForm .filters input[type=text]{width:190px}
+.ce-topics{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.ce-topics .tag{margin:0}
+pre.cm-body{font-family:inherit;margin:0;max-height:none;min-height:120px}
+button.rec{color:var(--crit)!important;border-color:var(--crit)!important;font-weight:700}
+#cmSetup summary{cursor:pointer}
+@media(max-width:700px){#cmForm .filters input[type=text]{width:100%}}

@@ -1361,66 +1361,274 @@ $('#qRuleEdit').onclick = () => {
   $('#dlg').showModal();
 };
 
-/* ================= 점주 소통 (노션 회의록 → 포털 → 보고서) ================= */
-let CM = {st: null, rows: [], repSel: null};
+/* ================= 점주 소통 (포털 직접 작성 + 자체 정리 엔진, 노션은 선택) ================= */
+let CM = {st: null, rows: [], repSel: null, edit: null};
 const NOTION_INT = 'https://www.notion.so/profile/integrations', SB_SECRETS = 'https://supabase.com/dashboard/project/jebngmxxdqzqgpynojbk/functions/secrets';
-const cmOpen = r => r.followup && !/완료/.test(r.status || '');
+const cmOpen = r => (r.followup || r.due) && !/완료/.test(r.status || '');
+const KINDS = ['전화', '방문', '카톡·문자', '회의', '기타'];
+/* ---- 자체 정리 엔진: 외부 AI 없이 이 화면 안에서 규칙으로 정리 ---- */
+const CMX = (() => {
+  const TOPICS = [
+    ['음악·영상', /음악|음원|쥬스샵|영상|빔|프로젝터|스피커|볼륨|음량/],
+    ['위생·청결', /위생|청결|청소|해충|방역|바퀴|벌레|유통기한|소비기한|보건증|냄새/],
+    ['인력·근무', /직원|알바|아르바이트|인력|채용|구인|퇴사|그만두|근무|스케줄|매니저|급여|월급|인건비|근태/],
+    ['매출·영업', /매출|손님|고객\s*수|영업|장사|객단가|비수기|성수기|매상|회전/],
+    ['배달·리뷰', /배달|배민|쿠팡이츠|쿠팡|요기요|땡겨요|리뷰|별점|평점/],
+    ['시설·A/S', /고장|수리|A\/?S|에이에스|에어컨|냉장고|냉동고|누수|물\s*샘|전기|설비|시설|기계|튀김기|케그|디스펜서|제빙기|정수기|간판|조명/],
+    ['발주·식자재', /발주|식자재|식재료|물류|배송|입고|품절|재고|동원|사입|단가|원가/],
+    ['메뉴·품질', /메뉴|레시피|맛|품질|소스|치킨|신메뉴|조리|양\s*이|정량/],
+    ['프로모션·마케팅', /프로모션|이벤트|행사|할인|쿠폰|마케팅|홍보|LSM|포스터|전단|SNS|인스타/i],
+    ['정산·비용', /정산|미수|입금|청구|비용|수수료|로열티|가맹비|세금|카드\s*수수료|대금|결제/],
+    ['계약·운영 위기', /계약|양도|양수|폐점|폐업|휴업|매각|명의|갱신|재계약|임대|월세|건물주/],
+    ['POS·시스템', /POS|포스|키오스크|테이블\s*오더|와이파이|인터넷|프린터|단말기|앱\s*오류/i],
+    ['불만·갈등', /불만|항의|컴플레인|화가|화나|불편|서운|섭섭|불신|억울/],
+  ];
+  const KIND_RE = [['전화', /전화|통화|콜\b|연락\s*옴|연락\s*드림/], ['방문', /방문|매장에서|현장|들러|들렀|찾아/], ['카톡·문자', /카톡|카카오|문자|메시지|톡으로/], ['회의', /회의|미팅|간담회|면담|만나|만남/]];
+  const FOLLOW = /하기로|할\s*예정|예정이|예정임|까지\s*(?:전달|처리|확인|회신|보내|안내|해결|방문|교체|수리|발송|정리)|드리기로|전달하|처리하|확인하겠|확인\s*후|조치|해\s*드리|해드리|보내기로|진행하기로|검토하|회신|안내하기로|방문하기로|요청하기로|접수하|공유하기로|하겠다고|하겠음|해야\s*함|해야\s*한다|필요\s*조치|할\s*것$/;
+  const REQ = /요청|부탁|해\s*달라|해달라|해\s*주(?:세요|면|길|었으면)|원하|원함|문의|불만|건의|필요(?:하다|함|해|하심)|안\s*된다|안\s*됨|안\s*돼|고장|문제|어렵다|어려움|힘들|걱정|바람|희망|궁금|질문/;
+  const DONE = /완료|해결(?:됨|했|완료)|처리(?:됨|했|완료)|마무리/;
+  const WD = '일월화수목금토';
+  const nk = n => String(n || '').replace(/\(직\)|생활맥주|[()\s]/g, '').replace(/점$/, '').toLowerCase();
+  const ymd = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  function splitSent(t){
+    // 줄바꿈·마침표로 나누고, 마침표 없이 이어 말한 경우 '~하심/~했고/~다고 함' 뒤에서 한 번 더 나눈다
+    return String(t || '').replace(/\r/g, '').split(/\n+|(?<=[.!?。])\s*/)
+      .flatMap(x => x.split(/(?<=(?:하심|하셨음|하셨고|하셔서|했고|했음|했는데|다고\s*함|다고\s*하심|다고\s*하셨음|라고\s*함|라고\s*하심|요청함|요청하심|문의함|문의하심|이라고\s*함|이라\s*함|는데))\s+/))
+      .map(s => s.replace(/^[-•*·\s]+/, '').replace(/[.。]+$/, '').trim()).filter(s => s.length > 1);
+  }
+  function parseDue(s, base){
+    const b = new Date(base + 'T00:00:00'), d = new Date(b);
+    let m;
+    if ((m = s.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/))) return ymd(new Date(+m[1], +m[2] - 1, +m[3]));
+    if ((m = s.match(/(\d{1,2})\s*(?:월|\/|\.)\s*(\d{1,2})\s*일?/))) { const x = new Date(b.getFullYear(), +m[1] - 1, +m[2]); if (x < b && b - x > 60 * 864e5) x.setFullYear(x.getFullYear() + 1); return ymd(x); }
+    if ((m = s.match(/(\d{1,2})\s*일\s*(?:까지|에|중|전|오전|오후|저녁)/))) { const x = new Date(b.getFullYear(), b.getMonth(), +m[1]); if (x < b) x.setMonth(x.getMonth() + 1); return ymd(x); }
+    if (/모레/.test(s)) { d.setDate(d.getDate() + 2); return ymd(d); }
+    if (/내일/.test(s)) { d.setDate(d.getDate() + 1); return ymd(d); }
+    if (/오늘\s*(?:중|까지|안)/.test(s)) return ymd(d);
+    if ((m = s.match(/(다음\s*주|담주|차주|이번\s*주|금주)?\s*([일월화수목금토])요일/))) {
+      const t = WD.indexOf(m[2]), cur = d.getDay(); let add;
+      if (m[1] && /다음|담|차/.test(m[1])) add = (((8 - cur) % 7) || 7) + ((t + 6) % 7);   // 다음 주(월요일 시작) 그 요일
+      else if (m[1]) add = Math.max(0, ((t + 6) % 7) - ((cur + 6) % 7));                  // 이번 주 그 요일
+      else add = ((t - cur + 7) % 7) || 7;                                                // 돌아오는 그 요일
+      d.setDate(d.getDate() + add); return ymd(d);
+    }
+    if (/다음\s*주|담주|차주/.test(s)) { d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7) + 4); return ymd(d); }
+    if (/이번\s*주|금주/.test(s)) { d.setDate(d.getDate() + Math.max(0, 5 - d.getDay())); return ymd(d); }
+    if (/월말|이번\s*달\s*(?:안|중|말|까지)|이달\s*(?:안|중|말)/.test(s)) return ymd(new Date(b.getFullYear(), b.getMonth() + 1, 0));
+    if (/다음\s*달|내달/.test(s)) return ymd(new Date(b.getFullYear(), b.getMonth() + 1, 15));
+    return null;
+  }
+  function findStore(text, stores){
+    const blob = String(text || '').replace(/\s/g, '').toLowerCase();
+    let best = null;
+    for (const s of stores) { const k = nk(s.name); if (k.length >= 2 && blob.includes(k) && (!best || k.length > nk(best.name).length)) best = s; }
+    return best;
+  }
+  function organize(text, o = {}){
+    const base = o.date || today();
+    const sents = splitSent(text), req = [], fol = [], etc = [];
+    let due = null;
+    for (const s of sents) {
+      if (FOLLOW.test(s)) { fol.push(s); const dd = parseDue(s, base); if (dd && (!due || dd < due)) due = dd; }
+      else if (REQ.test(s)) req.push(s);
+      else etc.push(s);
+    }
+    if (!due) for (const s of req) { const dd = parseDue(s, base); if (dd) { due = dd; break; } }
+    const all = String(text || '');
+    const topics = TOPICS.filter(([, re]) => re.test(all)).map(([n]) => n);
+    const kind = o.kind || (KIND_RE.find(([, re]) => re.test(all)) || ['기타'])[0];
+    const store = o.store || findStore(all, o.stores || []);
+    const status = fol.length ? (DONE.test(fol.join(' ')) && !/예정|하기로|까지/.test(fol.join(' ')) ? '완료' : '진행중') : DONE.test(all) ? '완료' : req.length ? '확인 필요' : '완료';
+    const head = (req[0] || fol[0] || etc[0] || '').replace(/(하셨|하심|했음|했다|함|요청함|요청하심)[.]?$/, '');
+    const title = `${store ? store.name.replace(/생활맥주|\(직\)|[()]/g, '').trim() + ' ' : ''}${kind} — ${topics[0] ? topics[0] + ' · ' : ''}${head.slice(0, 28)}${head.length > 28 ? '…' : ''}`;
+    return {store, kind, topics, requests: req, followups: fol, etc, due, status, title};
+  }
+  function minutes(r){
+    const wd = r.date ? WD[new Date(r.date + 'T00:00:00').getDay()] : '';
+    const L = [`■ 일시: ${r.date || ''}${wd ? ` (${wd})` : ''} · ${r.kind || ''}`, `■ 매장: ${r.storeName || '미지정'} · 담당: ${r.owner || ''}`];
+    if (r.topics && r.topics.length) L.push(`■ 주제: ${r.topics.join(', ')}`);
+    L.push('■ 점주 요청·이슈'); (r.requests.length ? r.requests : ['(없음)']).forEach(s => L.push(` - ${s}`));
+    L.push(`■ 본부 후속조치${r.due ? ` (기한 ${r.due})` : ''}`); (r.followups.length ? r.followups : ['(없음)']).forEach(s => L.push(` - ${s}`));
+    if (r.etc && r.etc.length) { L.push('■ 기타 내용'); r.etc.forEach(s => L.push(` - ${s}`)); }
+    L.push(`■ 상태: ${r.status || ''}`);
+    return L.join('\n');
+  }
+  function report(rows, from, to){   // 기간 소통 보고서 (마크다운)
+    const by = (f) => { const m = {}; rows.forEach(r => (f(r) || []).forEach(k => { (m[k] = m[k] || []).push(r); })); return Object.entries(m).sort((a, b) => b[1].length - a[1].length); };
+    const topicOf = r => (r.topics && r.topics.length ? r.topics : TOPICS.filter(([, re]) => re.test([r.title, r.requests, r.followup, r.body].join(' '))).map(([n]) => n));
+    const kinds = by(r => [r.kind || '기타']), tps = by(topicOf), stores = by(r => [r.store_name || '매장 미지정']), owners = by(r => [r.owner || '미기재']);
+    const open = rows.filter(cmOpen).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')));
+    const late = open.filter(r => r.due && r.due < today());
+    const cut = (s, n = 60) => { s = String(s || '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+    const L = [`# ${from} ~ ${to} 점주 소통 보고`, '', '## 한눈에 보기',
+      `- 기록 ${rows.length}건, 매장 ${stores.filter(([k]) => k !== '매장 미지정').length}곳입니다 (${kinds.map(([k, v]) => `${k} ${v.length}`).join(', ') || '–'}).`,
+      `- 가장 많이 나온 주제는 ${tps.slice(0, 3).map(([k, v]) => `${k}(${v.length}건)`).join(', ') || '없음'}입니다.`,
+      `- 후속조치 미완료 ${open.length}건${late.length ? `, 이 중 **기한 지남 ${late.length}건**` : ''}입니다.`, '', '## 반복 이슈'];
+    const rep = tps.filter(([, v]) => new Set(v.map(r => r.store_id || r.store_name)).size >= 2);
+    (rep.length ? rep : tps.slice(0, 3)).slice(0, 6).forEach(([k, v]) => L.push(`- **${k}** ${v.length}건 — ${[...new Set(v.map(r => (r.store_name || '').replace(/생활맥주|\(직\)|[()]/g, '')).filter(Boolean))].slice(0, 6).join(', ')}`));
+    if (!tps.length) L.push('- 해당 없음');
+    L.push('', '## 매장별 주요 내용');
+    stores.slice(0, 25).forEach(([k, v]) => { const last = v.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+      L.push(`- ${k} (${v.length}건): ${cut(last.requests || last.title)}${last.followup ? ` → ${cut(last.followup, 40)}` : ''}`); });
+    if (!rows.length) L.push('- 해당 기간 기록 없음');
+    L.push('', '## 미완료 후속조치', '| 매장 | 내용 | 담당 | 기한·상태 |', '|---|---|---|---|');
+    open.slice(0, 30).forEach(r => L.push(`| ${cut(r.store_name, 20) || '–'} | ${cut(r.followup || r.requests || r.title)} | ${r.owner || '–'} | ${r.due ? r.due + (r.due < today() ? ' (기한 지남)' : '') : '기한 없음'} · ${r.status || '–'} |`));
+    if (!open.length) L.push('| – | 없음 | – | – |');
+    L.push('', '## 담당자별 기록', owners.map(([k, v]) => `${k} ${v.length}건`).join(' · ') || '–');
+    L.push('', `> 자료 기준: 포털 점주 소통 기록 ${rows.length}건 · ${new Date().toLocaleString('sv').slice(0, 16)} 자체 정리 (외부 AI 미사용)`);
+    return {md: L.join('\n'), facts: {count: rows.length, stores: stores.length, open: open.length, late: late.length, topics: tps.map(([k, v]) => [k, v.length])}};
+  }
+  return {organize, minutes, report, parseDue, TOPICS};
+})();
+
 async function renderComms(force){
-  if (!CM.st || force) {
-    if (!CM.st) { $('#cmSetup').classList.remove('hidden'); $('#cmSetup').innerHTML = '<div role="status" aria-label="노션 연결 확인 중"><div class="sk" style="height:16px;width:30%;margin:4px 0 12px"></div><div class="sk" style="height:12px;width:80%;margin:8px 0"></div><div class="sk" style="height:12px;width:65%;margin:8px 0"></div></div>'; }
-    try { CM.st = await callFn('portal-notion', {action: 'status'}); } catch (e) { CM.st = {error: e.message}; } }
+  if (force || !CM.st) {   // 노션 상태는 선택 기능이라 기다리지 않고 목록부터 보여 준다
+    const p = callFn('portal-notion', {action: 'status'}).then(s => s, e => ({error: e.message}));
+    if (force && CM.st) CM.st = await p;
+    else { CM.st = {loading: true}; p.then(s => { CM.st = s; if (tab === 'comms' && !CM.edit) renderComms(); }); }
+  }
+  if (CM.edit) return;
   const S = CM.st;
-  $('#cmSetup').classList.toggle('hidden', !!S.connected); $('#cmMain').classList.toggle('hidden', !S.connected);
-  if (!S.connected) {
-    const steps = `<ol class="notes"><li><a href="${NOTION_INT}" target="_blank" rel="noopener">노션 통합 페이지</a>에서 <b>새 API 통합</b> → 이름 ‘운영본부 포털’, 내부, 기능은 <b>콘텐츠 읽기·업데이트·삽입</b>.</li>
-      <li>노션에 빈 페이지 ‘점주 소통 기록’을 만들고 오른쪽 위 <b>··· → 연결</b>에서 ‘운영본부 포털’을 추가.</li>
-      <li>통합의 <b>내부 통합 시크릿</b>(ntn_로 시작)을 <a href="${SB_SECRETS}" target="_blank" rel="noopener">슈퍼베이스 비밀값</a>에 이름 <code>NOTION_TOKEN</code>으로 저장 (채팅·메일로 보내지 마세요).</li>
-      <li>아래에 2번 페이지 링크를 붙여 넣고 <b>연결하기</b> → 포털이 그 안에 표(매장·날짜·유형·담당자·요청사항·후속조치·상태)를 만듭니다.</li></ol>`;
-    $('#cmSetup').innerHTML = `<div class="card-h"><h3>노션 연결</h3><span class="hint">${S.error ? esc(S.error) : S.token ? '노션 키 등록됨 ✓' : '노션 키 미등록'}</span></div>
-      <p class="desc">SV·팀장이 점주님과 통화·방문·회의한 내용을 노션에 적거나 노션 AI 회의 노트로 녹음하면, 포털이 가져와 매장별로 모으고 보고서를 만듭니다.</p>${steps}
-      ${can('comms.setup') ? `<div class="filters" style="margin-top:12px"><input type="text" id="cmPage" placeholder="https://www.notion.so/... (페이지 또는 이미 만든 표 링크)" style="flex:1;min-width:280px" aria-label="노션 페이지 링크"><button type="button" id="cmConnect" ${S.token ? '' : 'disabled'}>연결하기</button></div>` : '<p class="hint">본부장·관리자가 연결하면 여기에서 기록을 볼 수 있습니다.</p>'}`;
-    if ($('#cmConnect')) $('#cmConnect').onclick = async () => {
-      const b = $('#cmConnect'); b.disabled = true; b.textContent = '연결 중…';
-      try { await callFn('portal-notion', {action: 'setup', page: $('#cmPage').value.trim()}); toast('노션에 ‘점주 소통 기록’ 표를 만들었습니다'); await callFn('portal-notion', {action: 'sync'}).catch(() => {}); renderComms(true); }
-      catch (e) { toast('연결하지 못했습니다: ' + e.message); b.disabled = false; b.textContent = '연결하기'; }
-    };
-    return;
+  $('#cmMain').classList.remove('hidden');
+  // 노션은 선택: 본부장·관리자에게만, 연결 전에는 접힌 안내로
+  $('#cmSetup').classList.toggle('hidden', !!S.connected || !can('comms.setup'));
+  if (!S.connected && can('comms.setup')) {
+    $('#cmSetup').innerHTML = `<details><summary><b>노션 연동 (선택)</b> <span class="hint">— 노션을 쓰는 팀만. 포털에서 바로 쓰면 필요 없습니다 ${S.token ? '· 노션 키 등록됨' : ''}</span></summary>
+      <ol class="notes" style="margin-top:10px"><li><a href="${NOTION_INT}" target="_blank" rel="noopener">노션 통합</a>에서 내부 통합을 만들고(콘텐츠 읽기·업데이트·삽입) 페이지 ··· → 연결에 추가.</li>
+      <li>내부 통합 시크릿을 <a href="${SB_SECRETS}" target="_blank" rel="noopener">슈퍼베이스 비밀값</a> <code>NOTION_TOKEN</code>에 저장.</li><li>아래에 페이지 링크를 넣고 연결.</li></ol>
+      <div class="filters"><input type="text" id="cmPage" placeholder="https://www.notion.so/..." style="flex:1;min-width:260px" aria-label="노션 페이지 링크"><button type="button" class="ghost" id="cmConnect" ${S.token ? '' : 'disabled'}>노션 연결하기</button></div></details>`;
+    $('#cmConnect').onclick = async () => { const b = $('#cmConnect'); b.disabled = true; b.textContent = '연결 중…';
+      try { await callFn('portal-notion', {action: 'setup', page: $('#cmPage').value.trim()}); toast('노션을 연결했습니다'); renderComms(true); } catch (e) { toast('연결하지 못했습니다: ' + e.message); b.disabled = false; b.textContent = '노션 연결하기'; } };
   }
   if (!$('#cmFrom').value) { $('#cmFrom').value = today().slice(0, 8) + '01'; $('#cmTo').value = today(); }
-  $('#cmOpen').href = S.url || '#';
-  $('#cmSync').textContent = S.lastSync ? `마지막 가져오기 ${kst(S.lastSync)}` : '아직 가져오지 않음';
-  $('#cmPull').classList.toggle('hidden', !can('comms.sync'));
+  $('#cmOpen').classList.toggle('hidden', !S.connected); if (S.connected) $('#cmOpen').href = S.url || '#';
+  $('#cmPull').classList.toggle('hidden', !S.connected || !can('comms.sync'));
+  $('#cmNew').classList.toggle('hidden', !can('comms.sync'));
+  $('#cmSync').textContent = S.connected ? (S.lastSync ? `노션 가져오기 ${kst(S.lastSync)}` : '노션 아직 안 가져옴') : '';
   $('#cmRep').classList.toggle('hidden', !can('comms.reportview'));
   $('#cmRepMake').classList.toggle('hidden', !can('comms.report'));
-  try { CM.rows = await selAll('portal_comms', 'id, store_id, store_name, date, kind, owner, title, requests, followup, status, url', b => b.gte('date', $('#cmFrom').value).lte('date', $('#cmTo').value).order('date', {ascending: false})); }
+  try { CM.rows = await selAll('portal_comms', 'id, source, store_id, store_name, date, kind, owner, title, requests, followup, status, due, topics, url, created_by', b => b.gte('date', $('#cmFrom').value).lte('date', $('#cmTo').value).order('date', {ascending: false}).order('created_at', {ascending: false})); }
   catch (e) { $('#cmTbl').innerHTML = `<tr><td class="hint l">${esc(e.message)}</td></tr>`; return; }
   const q = $('#cmQ').value.trim(), st = $('#cmState').value;
-  const rows = CM.rows.filter(r => (!st || cmOpen(r)) && (!q || [r.store_name, r.title, r.requests, r.followup, r.owner].join(' ').includes(q)));
+  const rows = CM.rows.filter(r => (!st || cmOpen(r)) && (!q || [r.store_name, r.title, r.requests, r.followup, r.owner, (r.topics || []).join(' ')].join(' ').includes(q)));
   const kinds = {}; rows.forEach(r => { kinds[r.kind || '기타'] = (kinds[r.kind || '기타'] || 0) + 1; });
+  const tp = {}; rows.forEach(r => (r.topics || []).forEach(t => { tp[t] = (tp[t] || 0) + 1; }));
+  const topT = Object.entries(tp).sort((a, b) => b[1] - a[1]);
+  const late = rows.filter(r => cmOpen(r) && r.due && r.due < today()).length;
   const card = (lab, val, s2) => `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${s2}</div></div>`;
   $('#cmKpis').innerHTML = card('소통 기록', `${rows.length}건`, Object.entries(kinds).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') || '–') +
     card('매장', `${new Set(rows.filter(r => r.store_id).map(r => r.store_id)).size}곳`, `매장 미지정 ${rows.filter(r => !r.store_id).length}건`) +
-    card('후속조치 미완료', `${rows.filter(cmOpen).length}건`, '상태가 ‘완료’가 아닌 기록') +
-    card('담당자', `${new Set(rows.map(r => r.owner).filter(Boolean)).size}명`, '기록을 남긴 SV·팀장');
-  $('#cmTbl').innerHTML = `<thead><tr><th class="l">날짜</th><th class="l">매장</th><th class="l">유형</th><th class="l">담당</th><th class="l">제목</th><th class="l">요청사항</th><th class="l">후속조치</th><th class="l">상태</th></tr></thead><tbody>` +
-    (rows.map(r => { const s = r.store_id ? qStore(r.store_id) : null;
+    card('후속조치 미완료', `${rows.filter(cmOpen).length}건`, late ? `<span class="down">기한 지남 ${late}건</span>` : '기한 지난 것 없음') +
+    card('많이 나온 주제', topT[0] ? esc(topT[0][0]) : '–', topT.slice(1, 3).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') || '자동 분류');
+  $('#cmTbl').innerHTML = `<thead><tr><th class="l">날짜</th><th class="l">매장</th><th class="l">유형</th><th class="l">담당</th><th class="l">제목·주제</th><th class="l">요청사항</th><th class="l">후속조치</th><th class="l">기한·상태</th></tr></thead><tbody>` +
+    (rows.map(r => { const s = r.store_id ? qStore(r.store_id) : null, lt = cmOpen(r) && r.due && r.due < today();
       return `<tr class="click" data-id="${esc(r.id)}" tabindex="0"><td class="l">${esc(r.date || '')}</td><td class="l">${s ? esc(s.name) + typeTag(s) : `<span class="tag warn">${esc(r.store_name || '미지정')}</span>`}</td><td class="l">${esc(r.kind || '')}</td><td class="l">${esc(r.owner || '')}</td>
-        <td class="l cm-cell"><b>${esc(r.title || '')}</b></td><td class="l cm-cell">${esc(r.requests || '')}</td><td class="l cm-cell">${esc(r.followup || '')}</td>
-        <td class="l">${r.status ? `<span class="tag ${/완료/.test(r.status) ? '' : /확인/.test(r.status) ? 'crit' : 'warn'}">${esc(r.status)}</span>` : ''}</td></tr>`; }).join('') ||
-      `<tr><td colspan="8" class="hint l">이 기간 기록이 없습니다. 노션에 기록을 남긴 뒤 ‘노션에서 가져오기’를 누르세요 (매일 아침 자동으로도 가져옵니다).</td></tr>`) + '</tbody>';
+        <td class="l cm-cell"><b>${esc(r.title || '')}</b>${(r.topics || []).length ? `<div>${r.topics.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</td><td class="l cm-cell">${esc(r.requests || '')}</td><td class="l cm-cell">${esc(r.followup || '')}</td>
+        <td class="l">${r.due ? `<div class="${lt ? 'down' : ''}">${esc(r.due.slice(5))}${lt ? ' 지남' : ''}</div>` : ''}${r.status ? `<span class="tag ${/완료/.test(r.status) ? '' : /확인/.test(r.status) ? 'crit' : 'warn'}">${esc(r.status)}</span>` : ''}</td></tr>`; }).join('') ||
+      `<tr><td colspan="8" class="hint l">이 기간 기록이 없습니다.${can('comms.sync') ? ' ‘+ 소통 기록’으로 통화·방문 내용을 남기세요. 말로 입력하고 ‘자동 정리’를 누르면 회의록이 됩니다.' : ''}</td></tr>`) + '</tbody>';
   $('#cmTbl').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => showComm(tr.dataset.id); tr.onkeydown = e => { if (e.key === 'Enter') showComm(tr.dataset.id); }; });
   if (can('comms.reportview')) renderCmReports();
 }
 async function showComm(id){
   const {data: r} = await SBC.from('portal_comms').select('*').eq('id', id).maybeSingle();
   if (!r) return;
+  const mine = r.source === 'portal' && (r.created_by === ME.user_id || can('comms.setup'));
   const fm = $('#dlgForm');
   fm.innerHTML = `<h3>${esc(r.title || '')}</h3><dl class="facts"><dt>매장</dt><dd>${esc(r.store_name || '미지정')}</dd><dt>날짜</dt><dd>${esc(r.date || '')} · ${esc(r.kind || '')}</dd><dt>담당</dt><dd>${esc(r.owner || '')}</dd>
-    <dt>요청사항</dt><dd>${esc(r.requests || '–')}</dd><dt>후속조치</dt><dd>${esc(r.followup || '–')}</dd><dt>상태</dt><dd>${esc(r.status || '–')}</dd></dl>
-    <div class="cm-body">${esc(r.body || '(본문 없음)')}</div>
-    <div class="btns"><a class="btn-like ghost-like" href="${esc(r.url)}" target="_blank" rel="noopener">노션에서 열기 ↗</a><button value="x" class="ghost">닫기</button></div>`;
+    <dt>요청사항</dt><dd>${esc(r.requests || '–')}</dd><dt>후속조치</dt><dd>${esc(r.followup || '–')}${r.due ? ` (기한 ${esc(r.due)})` : ''}</dd><dt>상태</dt><dd>${esc(r.status || '–')}</dd></dl>
+    <div class="cm-body">${esc(r.body || r.raw || '(본문 없음)')}</div>
+    <div class="btns">${r.url ? `<a class="btn-like ghost-like" href="${esc(r.url)}" target="_blank" rel="noopener">노션에서 열기 ↗</a>` : mine ? '<button type="button" class="ghost" id="cmEditBtn">고치기</button>' : '<span></span>'}<div><button type="button" class="ghost" id="cmCopyMin">회의록 복사</button><button value="x" class="ghost">닫기</button></div></div>`;
   fm.onsubmit = null; $('#dlg').showModal();
+  $('#cmCopyMin').onclick = async () => { try { await navigator.clipboard.writeText(r.body || r.raw || ''); toast('회의록을 복사했습니다'); } catch (e) { toast('복사하지 못했습니다'); } };
+  if ($('#cmEditBtn')) $('#cmEditBtn').onclick = () => { $('#dlg').close(); openCommEditor(r); };
 }
+/* ---- 작성 화면 ---- */
+let REC = null;
+function openCommEditor(r){
+  const stores = DATA ? DATA.stores.filter(s => s.status === '운영' && (can('view.all') || inTeam(s))).sort((a, b) => a.name.localeCompare(b.name, 'ko')) : [];
+  CM.edit = {id: r ? r.id : null, store_id: r ? r.store_id : (stores.length === 1 ? stores[0].id : ''), date: r ? r.date : today(), kind: r ? r.kind || '' : '', raw: r ? (r.raw || '') : '',
+    requests: r ? r.requests || '' : '', followup: r ? r.followup || '' : '', due: r ? r.due || '' : '', status: r ? r.status || '진행중' : '진행중', title: r ? r.title || '' : '', topics: r ? r.topics || [] : [], etc: []};
+  const E = CM.edit;
+  $('#cmMain').classList.add('hidden'); $('#cmSetup').classList.add('hidden'); $('#cmForm').classList.remove('hidden');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  $('#cmForm').innerHTML = `<div class="card q-head" style="grid-template-columns:auto 1fr"><button type="button" class="ghost" id="cmBack">← 목록</button><div class="q-title"><h3>${r ? '소통 기록 고치기' : '새 소통 기록'}</h3><div class="hint">통화·방문·카톡 내용을 편하게 적거나 말로 넣고 <b>자동 정리</b>를 누르면 회의록 형식으로 정리됩니다. 외부 AI 없이 이 화면에서 정리합니다.</div></div></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="filters" style="margin-bottom:10px">
+          <label>매장 <input type="text" id="ceStore" list="ceStores" placeholder="매장명" value="${esc(E.store_id ? qStore(E.store_id).name : '')}" style="width:190px"></label>
+          <datalist id="ceStores">${stores.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
+          <label>날짜 <input type="date" id="ceDate" value="${esc(E.date)}"></label>
+        </div>
+        <div class="seg" id="ceKind" role="radiogroup" aria-label="유형">${KINDS.map(k => `<button type="button" role="radio" data-k="${k}" class="${E.kind === k ? 'on' : ''}" aria-checked="${E.kind === k}">${k}</button>`).join('')}</div>
+        <label class="ce-lab" for="ceRaw">대화 내용</label>
+        <textarea id="ceRaw" rows="9" placeholder="예) 검단아라역점 점주님 전화. 음악 송출이 안 된다고 하심. 리뷰 별점 떨어져서 걱정이 많으심. 다음 주 화요일까지 음원 계정 재발급해서 전달하기로 함.">${esc(E.raw)}</textarea>
+        <div class="filters" style="margin:10px 0 0">
+          ${SR ? '<button type="button" class="ghost" id="ceMic" aria-pressed="false">말로 입력</button>' : ''}
+          <button type="button" id="ceOrg">자동 정리</button>
+          <span class="hint" id="ceMicHint">${SR ? '말로 입력은 휴대폰·브라우저의 음성 인식을 씁니다. 키보드의 마이크 버튼도 됩니다.' : '휴대폰 키보드의 마이크 버튼으로 말해서 넣을 수 있습니다.'}</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>정리 결과</h3><span class="hint">고쳐서 저장할 수 있습니다</span></div>
+        <label class="ce-lab" for="ceTitle">제목</label><input type="text" id="ceTitle" value="${esc(E.title)}">
+        <div id="ceTopics" class="ce-topics"></div>
+        <label class="ce-lab" for="ceReq">점주 요청·이슈</label><textarea id="ceReq" rows="3">${esc(E.requests)}</textarea>
+        <label class="ce-lab" for="ceFol">본부 후속조치</label><textarea id="ceFol" rows="3">${esc(E.followup)}</textarea>
+        <div class="filters" style="margin:8px 0 0"><label>기한 <input type="date" id="ceDue" value="${esc(E.due)}"></label>
+          <label>상태 <select id="ceStatus">${['진행중', '확인 필요', '완료'].map(s => `<option ${E.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+        <label class="ce-lab">회의록 미리보기</label><pre class="cm-body" id="cePrev"></pre>
+      </div>
+    </div>
+    <div class="q-bar"><span class="hint" id="ceMsg"></span><span class="q-bar-btns">${r ? '<button type="button" class="ghost" id="ceDel">지우기</button>' : ''}<button type="button" class="ghost" id="ceCancel">취소</button><button type="button" id="ceSave">저장</button></span></div>`;
+  const val = () => {
+    const sn = $('#ceStore').value.trim(), st = stores.find(s => s.name === sn) || (sn ? CMX.organize(sn, {stores}).store : null);
+    Object.assign(E, {store_id: st ? st.id : '', date: $('#ceDate').value || today(), raw: $('#ceRaw').value, title: $('#ceTitle').value.trim(), requests: $('#ceReq').value.trim(), followup: $('#ceFol').value.trim(), due: $('#ceDue').value, status: $('#ceStatus').value});
+    return st;
+  };
+  const lines = s => String(s || '').split(/\n| \/ /).map(x => x.replace(/^[-•\s]+/, '').trim()).filter(Boolean);
+  const prev = () => { const st = val();
+    $('#cePrev').textContent = CMX.minutes({date: E.date, kind: E.kind || '기타', storeName: st ? st.name : $('#ceStore').value, owner: ME.name, topics: E.topics, requests: lines(E.requests), followups: lines(E.followup), etc: E.etc, due: E.due, status: E.status});
+    $('#ceTopics').innerHTML = E.topics.map(t => `<span class="tag">${esc(t)}</span>`).join('') || '<span class="hint">주제는 자동 정리 때 붙습니다</span>'; };
+  $('#ceKind').querySelectorAll('button').forEach(b => b.onclick = () => { E.kind = b.dataset.k; $('#ceKind').querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); prev(); });
+  ['#ceStore', '#ceDate', '#ceTitle', '#ceReq', '#ceFol', '#ceDue', '#ceStatus'].forEach(s => $(s).addEventListener('input', prev));
+  $('#ceOrg').onclick = () => {
+    val(); if (!E.raw.trim()) { toast('대화 내용을 먼저 적어 주세요'); $('#ceRaw').focus(); return; }
+    const cur = E.store_id ? qStore(E.store_id) : null;
+    const o = CMX.organize(E.raw, {date: E.date, kind: E.kind, store: cur, stores});
+    if (o.store && !cur) $('#ceStore').value = o.store.name;
+    if (!E.kind) { E.kind = o.kind; $('#ceKind').querySelectorAll('button').forEach(x => { x.classList.toggle('on', x.dataset.k === E.kind); x.setAttribute('aria-checked', x.dataset.k === E.kind); }); }
+    $('#ceTitle').value = o.title; $('#ceReq').value = o.requests.join('\n'); $('#ceFol').value = o.followups.join('\n');
+    if (o.due) $('#ceDue').value = o.due; $('#ceStatus').value = o.status;
+    E.topics = o.topics; E.etc = o.etc; prev();
+    $('#ceMsg').textContent = `정리했습니다 · 요청 ${o.requests.length} · 후속조치 ${o.followups.length}${o.due ? ' · 기한 ' + o.due : ''}${o.store ? '' : ' · 매장을 골라 주세요'}`;
+  };
+  if ($('#ceMic')) $('#ceMic').onclick = () => {
+    const b = $('#ceMic');
+    if (REC) { REC.stop(); return; }
+    REC = new SR(); REC.lang = 'ko-KR'; REC.continuous = true; REC.interimResults = true;
+    const start = $('#ceRaw').value; let fin = '';
+    REC.onresult = ev => { let tmp = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t.trim() + '. '; else tmp += t; }
+      $('#ceRaw').value = (start ? start.replace(/\s*$/, ' ') : '') + fin + tmp; };
+    REC.onerror = ev => { toast(ev.error === 'not-allowed' ? '마이크 사용을 허용해 주세요' : '음성 인식이 멈췄습니다'); };
+    REC.onend = () => { REC = null; b.textContent = '말로 입력'; b.setAttribute('aria-pressed', 'false'); b.classList.remove('rec'); $('#ceMicHint').textContent = '끝났습니다. ‘자동 정리’를 누르세요.'; };
+    REC.start(); b.textContent = '● 멈추기'; b.setAttribute('aria-pressed', 'true'); b.classList.add('rec'); $('#ceMicHint').textContent = '듣는 중… 말을 마치면 멈추기를 누르세요.';
+  };
+  const close = () => { if (REC) REC.stop(); CM.edit = null; $('#cmForm').classList.add('hidden'); $('#cmForm').innerHTML = ''; renderComms(); };
+  $('#cmBack').onclick = close; $('#ceCancel').onclick = close;
+  $('#ceSave').onclick = async () => {
+    const st = val(); if (!st) { toast('매장을 목록에서 골라 주세요'); $('#ceStore').focus(); return; }
+    if (!E.raw.trim() && !E.requests && !E.followup) { toast('내용을 적어 주세요'); return; }
+    if (!E.title) E.title = CMX.organize(E.raw || E.requests, {date: E.date, kind: E.kind, store: st}).title;
+    const body = CMX.minutes({date: E.date, kind: E.kind || '기타', storeName: st.name, owner: ME.name, topics: E.topics, requests: lines(E.requests), followups: lines(E.followup), etc: E.etc, due: E.due, status: E.status}) + (E.raw.trim() ? `\n\n— 원문 —\n${E.raw.trim()}` : '');
+    if (!E.topics.length) E.topics = CMX.organize([E.raw, E.requests, E.followup].join('\n'), {stores: []}).topics;
+    $('#ceSave').disabled = true;
+    try { await rpc('portal_comm_save', {p: {id: E.id, store_id: st.id, date: E.date, kind: E.kind || '기타', title: E.title, requests: lines(E.requests).join(' / '), followup: lines(E.followup).join(' / '), due: E.due || null, status: E.status, body, raw: E.raw, topics: E.topics}}); toast('저장했습니다'); close(); }
+    catch (e) { toast('저장하지 못했습니다: ' + e.message); $('#ceSave').disabled = false; }
+  };
+  if ($('#ceDel')) $('#ceDel').onclick = async () => { if (!confirm('이 기록을 지울까요? 되돌릴 수 없습니다.')) return; try { await rpc('portal_comm_delete', {p_id: E.id}); toast('지웠습니다'); close(); } catch (e) { toast(e.message); } };
+  prev(); window.scrollTo(0, 0);
+}
+$('#cmNew').onclick = () => openCommEditor(null);
 ['#cmFrom', '#cmTo', '#cmState'].forEach(s => $(s).onchange = () => renderComms());
 $('#cmQ').oninput = () => { clearTimeout($('#cmQ')._t); $('#cmQ')._t = setTimeout(() => renderComms(), 250); };
 $('#cmPull').onclick = async () => {
@@ -1430,7 +1638,7 @@ $('#cmPull').onclick = async () => {
   finally { b.disabled = false; b.textContent = '노션에서 가져오기'; }
 };
 async function renderCmReports(){
-  if (!$('#cmAi').dataset.done) { $('#cmAi').dataset.done = 1; $('#cmAi').textContent = CM.st.ai ? 'AI가 기록 내용만 근거로 반복 이슈·미완료 후속조치를 정리합니다.' : 'AI 키가 없어 정해진 틀로 정리합니다 (ANTHROPIC_API_KEY 등록 시 AI 작성).'; }
+  $('#cmAi').textContent = '기간 안 기록을 주제·매장·후속조치별로 자동 정리합니다 (외부 AI 없이 포털 안에서).';
   let list = [];
   try { list = await selAll('portal_comms_reports', 'id, d_from, d_to, model, created_at', b => b.order('created_at', {ascending: false})); } catch (e) { $('#cmRepList').innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
   $('#cmRepList').innerHTML = list.map(r => `<button type="button" class="rep-item ${r.id === CM.repSel ? 'on' : ''}" data-id="${r.id}"><b>${esc(r.d_from)} ~ ${esc(r.d_to.slice(5))}</b><span class="hint">${esc(r.model || '')} · ${esc(kst(r.created_at))}</span></button>`).join('') || '<p class="hint">아직 만든 보고서가 없습니다.</p>';
@@ -1447,11 +1655,13 @@ async function showCmReport(id){
   $('#cmRepBody').dataset.raw = data.body;
 }
 $('#cmRepGo').onclick = async () => {
-  const from = $('#cmFrom').value, to = $('#cmTo').value, fm = $('#dlgForm');
-  fm.innerHTML = `<h3>소통 보고서 만드는 중</h3><div role="status" aria-live="polite"><ul class="steps"><li class="ok"><span class="ic">✓</span><span>${esc(from)} ~ ${esc(to)} 기록 모으기</span><span class="t2">완료</span></li><li class="run"><span class="ic"></span><span>보고서 쓰기 (AI는 30초~1분)</span><span class="t2">쓰는 중</span></li></ul></div><div class="btns"><span></span><button value="x" class="ghost">닫기</button></div>`;
-  fm.onsubmit = null; $('#dlg').showModal();
-  try { const r = await callFn('portal-notion', {action: 'report', from, to}); $('#dlg').close(); toast(r.note ? `보고서를 만들었습니다 (${r.note})` : '보고서를 만들었습니다'); CM.repSel = r.id; renderCmReports(); showCmReport(r.id); }
-  catch (e) { $('#dlg').close(); toast('보고서를 만들지 못했습니다: ' + e.message); }
+  const from = $('#cmFrom').value, to = $('#cmTo').value;
+  try {
+    const rows = await selAll('portal_comms', '*', b => b.gte('date', from).lte('date', to).order('date'));
+    const R = CMX.report(rows, from, to);
+    const r = await rpc('portal_comms_report_save', {p_from: from, p_to: to, p_body: R.md, p_facts: R.facts});
+    toast('보고서를 만들었습니다'); CM.repSel = r.id; renderCmReports(); showCmReport(r.id);
+  } catch (e) { toast('보고서를 만들지 못했습니다: ' + e.message); }
 };
 $('#cmRepCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#cmRepBody').dataset.raw || $('#cmRepBody').innerText); toast('복사했습니다'); } catch (e) { toast('복사하지 못했습니다'); } };
 
