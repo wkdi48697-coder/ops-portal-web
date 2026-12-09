@@ -1181,7 +1181,7 @@ async function renderQsc(){
       `<tr><td colspan="8" class="hint l">${qMonthSel} 점검 기록이 없습니다.${can('qsc.do') ? ' 오른쪽 미점검 매장을 누르거나 ‘+ 점검 시작’으로 시작하세요.' : ''}</td></tr>`) + '</tbody>';
   $('#qTbl').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => openQsc(tr.dataset.id); tr.onkeydown = e => { if (e.key === 'Enter') openQsc(tr.dataset.id); }; });
   $('#qTodoN').textContent = `${todo.length}곳`;
-  $('#qTodo').innerHTML = todo.slice(0, 200).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}" ${qCanStore(s) && qMonthSel === kstMonth() ? '' : 'disabled'}>${esc(s.name)}${typeTag(s)}<small>${esc(personName(ORG.assign[s.id]) || '미배정')}</small></button>`).join('') || '<p class="hint">모든 매장을 점검했습니다.</p>';
+  $('#qTodo').innerHTML = todo.slice(0, 200).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}" ${qCanStore(s) && qMonthSel === kstMonth() ? '' : 'disabled'}><span>${esc(s.name)}${typeTag(s)}</span><small>${esc(personName(ORG.assign[s.id]) || '미배정')}</small></button>`).join('') || '<p class="hint">모든 매장을 점검했습니다.</p>';
   $('#qTodo').querySelectorAll('.q-chip').forEach(b => b.onclick = () => startQsc(b.dataset.id));
   const G = QRULE.grades;
   $('#qRule').innerHTML = `<thead><tr><th class="l">등급</th><th>점수 구간</th><th>배수</th></tr></thead><tbody>` +
@@ -1196,7 +1196,7 @@ $('#qNew').onclick = () => {
   const fm = $('#dlgForm');
   fm.innerHTML = `<h3>점검할 매장</h3><input type="search" id="qPickQ" placeholder="매장명 검색" aria-label="매장명 검색"><div class="q-pick" id="qPick"></div><div class="btns"><span></span><button value="x" class="ghost">닫기</button></div>`;
   const draw = () => { const q = $('#qPickQ').value.trim(), last = Object.fromEntries(QROWS.filter(r => r.status === 'submitted').map(r => [r.store_id, r]));
-    $('#qPick').innerHTML = list.filter(s => !q || s.name.includes(q)).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}">${esc(s.name)}${typeTag(s)}<small>${last[s.id] ? `이달 ${+last[s.id].score}점` : '이달 미점검'}</small></button>`).join('') || '<p class="hint">점검할 수 있는 매장이 없습니다.</p>';
+    $('#qPick').innerHTML = list.filter(s => !q || s.name.includes(q)).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}"><span>${esc(s.name)}${typeTag(s)}</span><small>${last[s.id] ? `이달 ${+last[s.id].score}점` : '이달 미점검'}</small></button>`).join('') || '<p class="hint">점검할 수 있는 매장이 없습니다.</p>';
     $('#qPick').querySelectorAll('.q-chip').forEach(b => b.onclick = () => { $('#dlg').close(); startQsc(b.dataset.id); }); };
   $('#qPickQ').oninput = draw; fm.onsubmit = null; draw(); $('#dlg').showModal(); $('#qPickQ').focus();
 };
@@ -1366,7 +1366,9 @@ let CM = {st: null, rows: [], repSel: null};
 const NOTION_INT = 'https://www.notion.so/profile/integrations', SB_SECRETS = 'https://supabase.com/dashboard/project/jebngmxxdqzqgpynojbk/functions/secrets';
 const cmOpen = r => r.followup && !/완료/.test(r.status || '');
 async function renderComms(force){
-  if (!CM.st || force) { try { CM.st = await callFn('portal-notion', {action: 'status'}); } catch (e) { CM.st = {error: e.message}; } }
+  if (!CM.st || force) {
+    if (!CM.st) { $('#cmSetup').classList.remove('hidden'); $('#cmSetup').innerHTML = '<div role="status" aria-label="노션 연결 확인 중"><div class="sk" style="height:16px;width:30%;margin:4px 0 12px"></div><div class="sk" style="height:12px;width:80%;margin:8px 0"></div><div class="sk" style="height:12px;width:65%;margin:8px 0"></div></div>'; }
+    try { CM.st = await callFn('portal-notion', {action: 'status'}); } catch (e) { CM.st = {error: e.message}; } }
   const S = CM.st;
   $('#cmSetup').classList.toggle('hidden', !!S.connected); $('#cmMain').classList.toggle('hidden', !S.connected);
   if (!S.connected) {
