@@ -16,6 +16,8 @@
     <button data-tab="dash" class="on">대시보드</button>
     <button data-tab="org">조직·R&amp;R·KPI</button>
     <button data-tab="assign" data-perm="assign.edit">매장 배정</button>
+    <button data-tab="qsc" data-perm="qsc.view">QSC 점검</button>
+    <button data-tab="comms" data-perm="comms.view">점주 소통</button>
     <button data-tab="input" data-perm="input.edit">입력·업로드</button>
     <button data-tab="report" data-perm="report.view">보고서</button>
     <button data-tab="data" data-perm="data.map">데이터 연결</button>
@@ -161,6 +163,73 @@
     <p class="tip">매장 카드를 담당자 칸으로 끌어 놓으면 배정됩니다. 여러 매장을 체크한 뒤 아래 막대에서 한 번에 옮길 수도 있습니다.</p>
     <div class="board" id="board"></div>
     <div class="bulk hidden" id="bulk"><span id="bulkN"></span><select id="bulkTo"></select><button id="bulkGo">옮기기</button><button id="bulkClear" class="ghost">선택 해제</button></div>
+  </section>
+
+  <!-- QSC 점검 -->
+  <section id="tab-qsc" class="tab">
+    <div id="qList">
+      <div class="filters">
+        <label>월 <select id="qMonth"></select></label>
+        <label>구분 <select id="qType"><option value="">전체</option><option>직영</option><option>가맹</option></select></label>
+        <input type="search" id="qQ" placeholder="매장명 검색">
+        <span class="hint" id="qHint"></span>
+        <span style="margin-left:auto"><button type="button" id="qNew">+ 점검 시작</button></span>
+      </div>
+      <div class="kpis" id="qKpis"></div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h3>점검 기록</h3><span class="hint">행을 누르면 점검표가 열립니다</span></div>
+          <div class="scroll tall"><table class="tbl" id="qTbl"></table></div>
+        </div>
+        <div>
+          <div class="card">
+            <div class="card-h"><h3>이달 미점검 매장</h3><span class="hint" id="qTodoN"></span></div>
+            <p class="desc">내가 볼 수 있는 운영 매장 중 이번 달 제출된 점검이 없는 곳입니다. 매장을 누르면 바로 점검을 시작합니다.</p>
+            <div id="qTodo" class="q-todo"></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>등급·배수 기준</h3><button type="button" class="ghost" id="qRuleEdit">기준 바꾸기</button></div>
+            <p class="desc">점검 점수(100점)로 등급과 배수가 자동으로 정해집니다. 팀 KPI의 QSC 항목 = 배점 × 매장별 (점수 ÷ 100 × 배수)의 평균, 최대 배점까지.</p>
+            <table class="tbl" id="qRule"></table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="qForm" class="hidden"></div>
+  </section>
+
+  <!-- 점주 소통 (노션) -->
+  <section id="tab-comms" class="tab">
+    <div class="card hidden" id="cmSetup"></div>
+    <div id="cmMain" class="hidden">
+      <div class="filters">
+        <label>기간 <input type="date" id="cmFrom"> ~ <input type="date" id="cmTo"></label>
+        <label>상태 <select id="cmState"><option value="">전체</option><option value="open">후속조치 미완료</option></select></label>
+        <input type="search" id="cmQ" placeholder="매장·내용 검색">
+        <span class="hint" id="cmSync"></span>
+        <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn-like ghost-like" id="cmOpen" target="_blank" rel="noopener">노션에 새 기록 쓰기 ↗</a>
+          <button type="button" id="cmPull">노션에서 가져오기</button>
+        </span>
+      </div>
+      <div class="kpis" id="cmKpis"></div>
+      <div class="card">
+        <div class="card-h"><h3>소통 기록</h3><span class="hint">행을 누르면 본문이 열립니다</span></div>
+        <div class="scroll tall"><table class="tbl" id="cmTbl"></table></div>
+      </div>
+      <div class="grid-rep" id="cmRep">
+        <div class="card rep-list">
+          <div class="card-h"><h3>소통 보고서</h3></div>
+          <div class="filters" style="margin:8px 0" id="cmRepMake"><button type="button" id="cmRepGo">위 기간으로 보고서 만들기</button></div>
+          <p class="desc" id="cmAi"></p>
+          <div id="cmRepList" class="rep-items"></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3 id="cmRepTitle">보고서</h3><span style="display:flex;gap:8px"><button type="button" class="ghost" id="cmRepCopy">복사</button></span></div>
+          <article class="report" id="cmRepBody"><p class="hint">왼쪽에서 보고서를 고르세요.</p></article>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- 입력·업로드 -->

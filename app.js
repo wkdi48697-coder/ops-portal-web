@@ -16,11 +16,11 @@ let SBC = null, CFG = null, ME = null;   // ME = {user_id, login, name, role, pe
 const ROLE_NAME = {admin: '관리자', head: '본부장', ceo: '대표', lead: '팀장', staff: '팀원', system: '수집 PC'};
 // 직급별 권한 (실제 막는 것은 슈퍼베이스의 권한 검사 함수·RLS. 화면은 같은 규칙으로 버튼을 숨긴다)
 const PERMS = {
-  admin: ['view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
-  head: ['view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
-  ceo: ['view.all', 'score.view', 'task.view', 'report.view'],
-  lead: ['score.view', 'task.create', 'task.edit', 'assign.edit', 'input.edit'],
-  staff: ['task.edit', 'input.edit'],
+  admin: ['qsc.view', 'qsc.do', 'qsc.rule', 'comms.view', 'comms.sync', 'comms.setup', 'comms.report', 'comms.reportview', 'view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
+  head: ['qsc.view', 'qsc.do', 'qsc.rule', 'comms.view', 'comms.sync', 'comms.setup', 'comms.report', 'comms.reportview', 'view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
+  ceo: ['qsc.view', 'comms.view', 'comms.reportview', 'view.all', 'score.view', 'task.view', 'report.view'],
+  lead: ['qsc.view', 'qsc.do', 'comms.view', 'comms.sync', 'score.view', 'task.create', 'task.edit', 'assign.edit', 'input.edit'],
+  staff: ['qsc.view', 'qsc.do', 'comms.view', 'comms.sync', 'task.edit', 'input.edit'],
   system: [],
 };
 const can = p => !!ME && ME.perms.has(p);
@@ -160,6 +160,8 @@ function renderAll(){
   if (tab === 'org') renderOrgTab();
   if (tab === 'assign') renderBoard();
   if (tab === 'input') renderInputs();
+  if (tab === 'qsc') renderQsc();
+  if (tab === 'comms') renderComms();
   if (tab === 'report') renderReports();
   if (tab === 'settings') renderSettings();
   if (tab === 'data') renderData();
@@ -668,7 +670,9 @@ function calcRule(k, dept, S, month){
   if (/근태|지각|결근/.test(t)) { A = inputAgg('attend', month, ids); if (!A.n) return none('attend');
     const r = (A.sum('late') + A.sum('absent') + A.sum('schedule')) / A.n; return {f: band(r, [[1, 1], [3, 0.8], [5, 0.6]]), ev: `매장당 근태 이상 ${r.toFixed(1)}건 (입력 ${A.n}곳)`, ds: 'attend'}; }
   if (/QSC/.test(t)) { A = inputAgg('audit', month, ids); const q = A.rows.filter(r => r.qsc != null); if (!q.length) return none('audit');
-    const r = q.reduce((a, x) => a + +x.qsc, 0) / q.length / 100; return {f: Math.max(0, Math.min(1, r)), ev: `QSC 평균 ${(r * 100).toFixed(1)}점 (${q.length}곳)`, ds: 'audit'}; }
+    const mu = x => x.qscMult != null ? +x.qscMult : qGrade(+x.qsc)[2], avg = q.reduce((a, x) => a + +x.qsc, 0) / q.length;
+    const f = q.reduce((a, x) => a + Math.min(1, +x.qsc / 100 * mu(x)), 0) / q.length, miss = S.n - q.length;
+    return {f: Math.max(0, Math.min(1, f)), ev: `QSC 평균 ${avg.toFixed(1)}점 × 등급 배수 → ${(f * 100).toFixed(1)}% (${q.length}곳${miss > 0 ? ` · 미점검 ${miss}곳` : ''})`, ds: 'audit'}; }
   if (/감찰/.test(t)) { A = inputAgg('audit', month, ids); const q = A.rows.filter(r => r.audit != null); if (!q.length) return none('audit');
     const r = q.reduce((a, x) => a + +x.audit, 0) / q.length / 100; return {f: Math.max(0, Math.min(1, r)), ev: `감찰 평균 ${(r * 100).toFixed(1)}점 (${q.length}곳)`, ds: 'audit'}; }
   if (/VOC|고객 불만/.test(t)) { A = inputAgg('voc', month, ids); if (!A.n) return none('voc');
@@ -693,7 +697,8 @@ const LINKS = [
   [/매니저 입|채용|결원/, 'calc', '입력·업로드: 인사', '정원·현원·입사·퇴사를 넣으면 퇴사율·결원율 점수 자동'],
   [/근태|지각/, 'calc', '입력·업로드: 근태', '지각·결근·근무표 미준수 건수를 넣으면 점수 자동'],
   [/영업일|영업시간/, 'auto', 'OKPOS 영업일수', '영업일 준수는 자동. 영업시간은 OKPOS 시간대별 매출(첫·마지막 영수증)로 연동 가능'],
-  [/QSC|감찰|평가 결과/, 'calc', '입력·업로드: QSC·감찰 (운영감찰교육팀)', '감찰팀이 매장별 QSC·감찰 점수를 넣으면 해당 팀 점수 자동'],
+  [/QSC/, 'calc', 'QSC 점검 탭 (SV 매장 점검)', 'SV가 매장에서 점검표를 제출하면 점수·등급·배수가 매장별로 쌓이고 팀 QSC 점수 자동 (점수 ÷ 100 × 배수)'],
+  [/감찰|평가 결과/, 'calc', '입력·업로드: QSC·감찰 (운영감찰교육팀)', '감찰팀이 매장별 감찰 점수를 넣으면 해당 팀 점수 자동'],
   [/VOC|고객 불만/, 'calc', '입력·업로드: VOC', '불만·처리 건수를 넣으면 점수 자동. 배달앱 리뷰 자동 수집은 별도 개발 필요'],
   [/시설|A\/S/, 'calc', '입력·업로드: 시설 A/S', 'A/S 요청·기한 내 처리 건수를 넣으면 처리율 점수 자동'],
   [/사입/, 'auto', '동원 푸드가이드 배송 ÷ OKPOS 매출', '사입 비율 자동. 필수 품목별 준수율은 푸드가이드 상품별 실적으로 연동 가능'],
@@ -952,7 +957,7 @@ const DATASETS = [
   {id: 'facility', name: '시설 A/S', who: '담당 팀 · 데스크오퍼레이션', desc: '이달 A/S 요청 건수와 기한 안에 처리한 건수.', cols: [['asReq', 'A/S 요청'], ['asDone', '기한 내 처리']], calc: v => v.asReq ? ['처리율', pct((v.asDone || 0) / v.asReq)] : null},
   {id: 'loss', name: '로스·폐기', who: '담당 팀', desc: '이달 폐기·로스 금액(원가 기준).', cols: [['loss', '폐기 금액(원)']], calc: v => v.ga && v.loss != null ? ['매출 대비', pct(v.loss / v.ga)] : null},
   {id: 'promo', name: '프로모션·LSM', who: '담당 팀', desc: '이달 본사 프로모션 참여 여부(참여 1, 미참여 0)와 LSM(지역 마케팅) 실행 건수.', cols: [['promo', '프로모션 참여(1/0)'], ['lsm', 'LSM 실행 건수']]},
-  {id: 'audit', name: 'QSC·감찰', who: '운영감찰교육팀', desc: '이달 매장별 QSC 점수·감찰 점수(각 100점)와 감찰 횟수. 해당 매장 담당 팀의 QSC·감찰 KPI가 자동 계산됩니다.', cols: [['qsc', 'QSC 점수'], ['audit', '감찰 점수'], ['visits', '감찰 횟수']]},
+  {id: 'audit', name: 'QSC·감찰', who: '운영감찰교육팀', desc: '이달 매장별 QSC 점수·감찰 점수(각 100점)와 감찰 횟수. QSC 점수·점검 횟수는 ‘QSC 점검’ 탭에서 제출하면 자동으로 채워집니다(포털 밖에서 한 점검만 직접 넣으세요). 해당 매장 담당 팀의 QSC·감찰 KPI가 자동 계산됩니다.', cols: [['qsc', 'QSC 점수'], ['qscN', 'QSC 점검 횟수'], ['audit', '감찰 점수'], ['visits', '감찰 횟수']], calc: v => v.qsc != null ? ['등급·배수', (g => `${g[1]} ×${v.qscMult != null ? +(+v.qscMult).toFixed(2) : g[2]}`)(qGrade(+v.qsc))] : null},
   {id: 'ar', name: '미수금', type: '가맹', who: '데스크오퍼레이션 · 가맹운영팀', desc: '가맹점별 월말 미수 잔액과 이달 회수액(회계 프로그램 엑셀을 그대로 올려도 됩니다).', cols: [['arBal', '미수 잔액(원)'], ['arCol', '이달 회수액(원)']], calc: v => (v.arBal || v.arCol) ? ['회수율', pct((v.arCol || 0) / ((v.arBal || 0) + (v.arCol || 0)))] : null},
 ];
 const TEAM_DS = ['labor', 'hr', 'attend', 'voc', 'facility', 'loss', 'promo', 'ar'], DESK_DS = ['labor', 'hr', 'attend', 'facility', 'ar'];
@@ -1117,6 +1122,337 @@ $('#repGo').onclick = async () => {
 $('#repCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#repBody').dataset.raw || $('#repBody').innerText); toast('복사했습니다 (메신저·메일에 붙여넣기)'); } catch (e) { toast('복사하지 못했습니다'); } };
 $('#repPrint').onclick = () => { document.body.classList.add('print-report'); window.print(); setTimeout(() => document.body.classList.remove('print-report'), 500); };
 
+/* ================= QSC 점검 (매장 현장, DBO 점검표) ================= */
+let QCL = null, QRULE = {grades: [[95, 'S', 1.2], [90, 'A', 1.1], [80, 'B', 1.0], [70, 'C', 0.9], [0, 'D', 0.8]], criticalCap: false, criticalGrade: 'D'};
+let QROWS = [], qMonthSel = null, QCUR = null, qTimer = null, qBusy = Promise.resolve();
+const PHOTO_URL = {};
+const kstMonth = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+const qItems = () => QCL ? QCL.parts.flatMap(p => p.subs.flatMap(s => s.items.map(it => ({...it, part: p.name, critical: !!p.critical})))) : [];
+const qMax = it => Math.max(...it.o.map(o => o[1]));
+const qGrade = p100 => QRULE.grades.find(g => p100 >= g[0]) || QRULE.grades[QRULE.grades.length - 1];
+const qCanStore = s => can('qsc.do') && (['admin', 'head'].includes(ME.role) || ME.special === 'audit' || inTeam(s));
+const qStore = id => (DATA && DATA.stores.find(s => s.id === id)) || {id, name: id, type: ''};
+const typeTag = s => s.type ? `<span class="tag ${s.type === '직영' ? 'd' : 'f'}">${s.type === '직영' ? '직' : '가'}</span>` : '';
+function qScore(ans){   // 서버 portal_qsc_score 와 같은 계산 (화면 즉시 표시용, 저장은 서버가 다시 계산)
+  let tot = 0, mx = 0, done = 0, n = 0, crit = false; const parts = {};
+  for (const it of qItems()) {
+    if (!it.o) continue;
+    const m = qMax(it), P = parts[it.part] = parts[it.part] || {s: 0, m: 0}; n++; mx += m; P.m += m;
+    const a = ans[it.id];
+    if (a && typeof a.v === 'number' && it.o[a.v]) { const p = it.o[a.v][1]; tot += p; P.s += p; done++; if (it.critical && p < m) crit = true; }
+  }
+  const sc = Math.max(0, tot), pc = mx ? sc * 100 / mx : 0;
+  let g = qGrade(pc);
+  if (crit && QRULE.criticalCap) g = QRULE.grades.find(x => x[1] === QRULE.criticalGrade) || g;
+  return {score: sc, max: mx, pct: pc, done, n, crit, parts, grade: g[1], mult: g[2]};
+}
+async function renderQsc(){
+  if (QCUR) return;
+  if (!DATA || !QCL) { $('#qTbl').innerHTML = '<tr><td class="hint l">불러오는 중…</td></tr>'; return; }
+  const mm = $('#qMonth'), months = [...new Set([...DATA.months, kstMonth()])].sort();
+  if (mm.options.length !== months.length) { mm.innerHTML = months.slice().reverse().map(m => `<option>${m}</option>`).join(''); mm.value = qMonthSel || kstMonth(); }
+  qMonthSel = mm.value;
+  $('#qNew').classList.toggle('hidden', !can('qsc.do'));
+  $('#qRuleEdit').classList.toggle('hidden', !can('qsc.rule'));
+  try { QROWS = await selAll('portal_qsc', 'id, store_id, month, status, score, max_score, grade, mult, critical_fail, inspector, inspector_name, answered, total, updated_at, submitted_at',
+    b => b.eq('month', qMonthSel).neq('status', 'cancelled').order('updated_at', {ascending: false})); }
+  catch (e) { $('#qTbl').innerHTML = `<tr><td class="hint l">${esc(e.message)}</td></tr>`; return; }
+  const type = $('#qType').value, q = $('#qQ').value.trim();
+  const okS = s => (!type || s.type === type) && (!q || s.name.includes(q));
+  const rows = QROWS.filter(r => okS(qStore(r.store_id)));
+  const sub = rows.filter(r => r.status === 'submitted'), done = new Set(sub.map(r => r.store_id));
+  const scope = DATA.stores.filter(s => s.status === '운영' && okS(s) && (can('view.all') || inTeam(s)));
+  const todo = scope.filter(s => !done.has(s.id));
+  const avg = sub.length ? sub.reduce((a, r) => a + r.score * 100 / r.max_score, 0) / sub.length : null;
+  const conv = sub.length ? sub.reduce((a, r) => a + Math.min(1, r.score / r.max_score * r.mult), 0) / sub.length : null;
+  const card = (lab, val, s2) => `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${s2}</div></div>`;
+  $('#qKpis').innerHTML = card('제출한 점검', `${sub.length}건`, `매장 ${done.size}곳 · 작성 중 ${rows.length - sub.length}건`) +
+    card('평균 점수', avg == null ? '–' : avg.toFixed(1), avg == null ? '제출된 점검 없음' : `<span class="gr g-${qGrade(avg)[1]}">${qGrade(avg)[1]} 등급 수준</span>`) +
+    card('KPI 환산 (점수×배수)', conv == null ? '–' : pct(conv), '팀 평가 QSC 항목에 들어가는 값') +
+    card('중대사항 미준수', `${sub.filter(r => r.critical_fail).length}곳`, '보건증·유통기한·원산지·보관온도') +
+    card('미점검 매장', `${todo.length}곳`, `대상 ${scope.length}곳 중`);
+  $('#qHint').textContent = `${qMonthSel} · ${QCL.name} (${qItems().filter(i => i.o).length}문항·100점)`;
+  $('#qTbl').innerHTML = `<thead><tr><th class="l">일시</th><th class="l">매장</th><th class="l">점검자</th><th>점수</th><th>등급·배수</th><th>중대사항</th><th>진행</th><th class="l">상태</th></tr></thead><tbody>` +
+    (rows.map(r => { const s = qStore(r.store_id);
+      return `<tr class="click" data-id="${esc(r.id)}" tabindex="0"><td class="l">${esc(kst(r.submitted_at || r.updated_at).slice(5))}</td><td class="l">${esc(s.name)} ${typeTag(s)}</td><td class="l">${esc(r.inspector_name || '')}</td>
+        <td><b>${r.score == null ? '–' : +r.score}</b><span class="hint">/${+r.max_score || 100}</span></td><td>${r.grade ? `<span class="gr g-${esc(r.grade)}">${esc(r.grade)} ×${+r.mult}</span>` : '–'}</td>
+        <td>${r.critical_fail ? '<span class="tag crit">미준수</span>' : '<span class="hint">–</span>'}</td><td>${r.answered || 0}/${r.total || 32}</td>
+        <td class="l">${r.status === 'submitted' ? '<span class="tag">제출</span>' : '<span class="tag warn">작성 중</span>'}</td></tr>`; }).join('') ||
+      `<tr><td colspan="8" class="hint l">${qMonthSel} 점검 기록이 없습니다.${can('qsc.do') ? ' 오른쪽 미점검 매장을 누르거나 ‘+ 점검 시작’으로 시작하세요.' : ''}</td></tr>`) + '</tbody>';
+  $('#qTbl').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => openQsc(tr.dataset.id); tr.onkeydown = e => { if (e.key === 'Enter') openQsc(tr.dataset.id); }; });
+  $('#qTodoN').textContent = `${todo.length}곳`;
+  $('#qTodo').innerHTML = todo.slice(0, 200).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}" ${qCanStore(s) && qMonthSel === kstMonth() ? '' : 'disabled'}>${esc(s.name)}${typeTag(s)}<small>${esc(personName(ORG.assign[s.id]) || '미배정')}</small></button>`).join('') || '<p class="hint">모든 매장을 점검했습니다.</p>';
+  $('#qTodo').querySelectorAll('.q-chip').forEach(b => b.onclick = () => startQsc(b.dataset.id));
+  const G = QRULE.grades;
+  $('#qRule').innerHTML = `<thead><tr><th class="l">등급</th><th>점수 구간</th><th>배수</th></tr></thead><tbody>` +
+    G.map((g, i) => `<tr><td class="l"><span class="gr g-${esc(g[1])}">${esc(g[1])}</span></td><td>${g[0]}점 이상${i ? ` ~ ${G[i - 1][0]}점 미만` : ''}</td><td><b>×${g[2]}</b></td></tr>`).join('') +
+    `<tr><td class="l" colspan="3" style="white-space:normal"><span class="hint">중대사항(법적사항) 미준수 시: ${QRULE.criticalCap ? `<b>${esc(QRULE.criticalGrade)}등급으로 고정</b>` : '점수대로 (등급 고정 안 함)'} · 기준을 바꾸면 이후 제출부터 적용됩니다.</span></td></tr></tbody>`;
+}
+$('#qMonth').onchange = () => { qMonthSel = $('#qMonth').value; renderQsc(); };
+$('#qType').onchange = () => renderQsc();
+$('#qQ').oninput = () => { clearTimeout($('#qQ')._t); $('#qQ')._t = setTimeout(renderQsc, 250); };
+$('#qNew').onclick = () => {
+  const list = DATA.stores.filter(s => s.status === '운영' && qCanStore(s)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>점검할 매장</h3><input type="search" id="qPickQ" placeholder="매장명 검색" aria-label="매장명 검색"><div class="q-pick" id="qPick"></div><div class="btns"><span></span><button value="x" class="ghost">닫기</button></div>`;
+  const draw = () => { const q = $('#qPickQ').value.trim(), last = Object.fromEntries(QROWS.filter(r => r.status === 'submitted').map(r => [r.store_id, r]));
+    $('#qPick').innerHTML = list.filter(s => !q || s.name.includes(q)).map(s => `<button type="button" class="q-chip" data-id="${esc(s.id)}">${esc(s.name)}${typeTag(s)}<small>${last[s.id] ? `이달 ${+last[s.id].score}점` : '이달 미점검'}</small></button>`).join('') || '<p class="hint">점검할 수 있는 매장이 없습니다.</p>';
+    $('#qPick').querySelectorAll('.q-chip').forEach(b => b.onclick = () => { $('#dlg').close(); startQsc(b.dataset.id); }); };
+  $('#qPickQ').oninput = draw; fm.onsubmit = null; draw(); $('#dlg').showModal(); $('#qPickQ').focus();
+};
+async function startQsc(sid){
+  const mine = QROWS.find(r => r.store_id === sid && r.status === 'draft' && r.inspector === ME.user_id);
+  if (mine) return openQsc(mine.id);
+  try { const r = await rpc('portal_qsc_save', {p: {store_id: sid, answers: {}}}); toast(`${qStore(sid).name} 점검을 시작합니다`); openQsc(r.id); }
+  catch (e) { toast('시작하지 못했습니다: ' + e.message); }
+}
+async function openQsc(id){
+  const {data, error} = await SBC.from('portal_qsc').select('*').eq('id', id).maybeSingle();
+  if (error || !data) { toast('점검을 불러오지 못했습니다'); return; }
+  const head = can('qsc.rule');
+  QCUR = {...data, answers: data.answers || {}, ed: data.status !== 'cancelled' && ((data.status === 'draft' && data.inspector === ME.user_id) || head)};
+  $('#qList').classList.add('hidden'); $('#qForm').classList.remove('hidden');
+  renderQForm(); window.scrollTo(0, 0);
+}
+function closeQsc(){ clearTimeout(qTimer); QCUR = null; $('#qForm').classList.add('hidden'); $('#qForm').innerHTML = ''; $('#qList').classList.remove('hidden'); renderQsc(); }
+function qItemHtml(it, a, ed){
+  const m = qMax(it);
+  return `<div class="q-it ${a.v == null ? 'todo' : ''}" data-id="${it.id}">
+    <div class="q-q"><b>${esc(it.t)}</b>${it.h ? `<div class="hint">${esc(it.h)}</div>` : ''}</div>
+    <div class="q-opts" role="radiogroup" aria-label="${esc(it.t)}">${it.o.map((o, i) => `<button type="button" role="radio" aria-checked="${a.v === i}" data-i="${i}" class="${a.v === i ? 'on' + (o[1] < m ? ' bad' : '') : ''}" ${ed ? '' : 'disabled'}>${esc(o[0])}<small>${o[1] > 0 ? '+' : ''}${o[1]}</small></button>`).join('')}</div>
+    <div class="q-extra"><input type="text" class="q-memo" placeholder="메모 (선택)" value="${esc(a.m || '')}" aria-label="${esc(it.t)} 메모" ${ed ? '' : 'disabled'}>
+      ${ed ? `<label class="btn-like ghost-like q-cam">사진 추가<input type="file" accept="image/*" multiple class="hidden"></label>` : ''}</div>
+    <div class="q-photos">${(a.ph || []).map(p => `<figure data-p="${esc(p)}"><img alt="${esc(it.t)} 사진" data-src="${esc(p)}">${ed ? '<button type="button" class="q-x" aria-label="사진 지우기">×</button>' : ''}</figure>`).join('')}</div></div>`;
+}
+function renderQForm(){
+  const Q = QCUR, s = qStore(Q.store_id), ed = Q.ed;
+  const H = [`<div class="card q-head"><button type="button" class="ghost" id="qBack">← 목록</button>
+    <div class="q-title"><h3>${esc(s.name)} ${typeTag(s)}</h3><div class="hint">${esc(QCL.name)} · 점검자 ${esc(Q.inspector_name || '')} · ${Q.status === 'submitted' ? '제출 ' + esc(kst(Q.submitted_at)) : '작성 중 (자동 저장)'}${Q.status === 'submitted' && ed ? ' · <b>본부장 수정 모드</b>' : ''}</div></div>
+    <div class="q-score" id="qScoreBox"></div></div>`];
+  for (const p of QCL.parts) {
+    const items = p.subs.flatMap(sb => sb.items).filter(it => it.o);
+    if (!items.length) continue;
+    H.push(`<div class="card q-part"><div class="card-h"><h3>${esc(p.name)}${p.critical ? ' <span class="tag crit">중대사항</span>' : ''}</h3><span class="q-pp" data-part="${esc(p.name)}"></span></div>`);
+    for (const sb of p.subs) { const its = sb.items.filter(it => it.o); if (!its.length) continue;
+      H.push(`<div class="q-sub">${esc(sb.name)}</div>` + its.map(it => qItemHtml(it, Q.answers[it.id] || {}, ed)).join('')); }
+    H.push('</div>');
+  }
+  H.push(`<div class="card"><h3>의견</h3><p class="desc">특이사항 발생, 점주 미팅, 지도 내용</p><textarea id="qComment" rows="4" ${ed ? '' : 'disabled'} aria-label="의견">${esc(Q.comment || '')}</textarea></div>`);
+  H.push(`<div class="q-bar"><span id="qBarScore"></span><span class="hint" id="qSaved">${Q.status === 'draft' ? '변경하면 자동 저장됩니다' : ''}</span><span class="q-bar-btns">
+    ${Q.status === 'draft' && ed ? '<button type="button" class="ghost" id="qDel">점검 지우기</button><button type="button" id="qSubmit">제출</button>' : ''}
+    ${Q.status === 'submitted' && can('qsc.rule') ? '<button type="button" class="ghost" id="qCancel">점검 취소</button>' : ''}
+    <button type="button" class="ghost" id="qPrint">인쇄</button></span></div>`);
+  $('#qForm').innerHTML = H.join('');
+  $('#qBack').onclick = async () => { await qFlushNow(); closeQsc(); };
+  $('#qPrint').onclick = () => { document.body.classList.add('print-qsc'); window.print(); setTimeout(() => document.body.classList.remove('print-qsc'), 500); };
+  if ($('#qSubmit')) $('#qSubmit').onclick = qSubmit;
+  if ($('#qDel')) $('#qDel').onclick = qDelete;
+  if ($('#qCancel')) $('#qCancel').onclick = qCancelSubmitted;
+  $('#qComment').oninput = () => { Q.comment = $('#qComment').value; qQueue(); };
+  $('#qForm').querySelectorAll('.q-it').forEach(bindQItem);
+  qScoreUI(); qLoadPhotos();
+}
+function bindQItem(box){
+  const Q = QCUR, id = box.dataset.id, it = qItems().find(x => x.id === id);
+  box.querySelectorAll('.q-opts button').forEach(b => b.onclick = () => {
+    const a = Q.answers[id] = {...(Q.answers[id] || {}), v: +b.dataset.i};
+    box.querySelectorAll('.q-opts button').forEach(x => { const on = +x.dataset.i === a.v; x.classList.toggle('on', on); x.classList.toggle('bad', on && it.o[a.v][1] < qMax(it)); x.setAttribute('aria-checked', on); });
+    box.classList.remove('todo'); qScoreUI(); qQueue();
+  });
+  const memo = box.querySelector('.q-memo');
+  if (memo) memo.oninput = () => { Q.answers[id] = {...(Q.answers[id] || {}), m: memo.value}; qQueue(); };
+  const file = box.querySelector('input[type=file]');
+  if (file) file.onchange = async () => {
+    const files = [...file.files]; file.value = '';
+    for (const f of files) {
+      const path = `${Q.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
+      $('#qSaved').textContent = '사진 올리는 중…';
+      try {
+        const blob = await shrink(f);
+        const {error} = await SBC.storage.from('portal-qsc').upload(path, blob, {contentType: 'image/jpeg', upsert: false});
+        if (error) throw new Error(error.message);
+        const a = Q.answers[id] = {...(Q.answers[id] || {})}; a.ph = [...(a.ph || []), path];
+        box.querySelector('.q-photos').insertAdjacentHTML('beforeend', `<figure data-p="${esc(path)}"><img alt="${esc(it.t)} 사진" data-src="${esc(path)}"><button type="button" class="q-x" aria-label="사진 지우기">×</button></figure>`);
+        bindPhotoX(box); await qFlushNow(); qLoadPhotos();
+      } catch (e) { toast('사진을 올리지 못했습니다: ' + e.message); $('#qSaved').textContent = ''; }
+    }
+  };
+  bindPhotoX(box);
+}
+function bindPhotoX(box){
+  const Q = QCUR, id = box.dataset.id;
+  box.querySelectorAll('.q-x').forEach(x => x.onclick = async () => {
+    const fig = x.closest('figure'), p = fig.dataset.p;
+    const a = Q.answers[id] = {...(Q.answers[id] || {})}; a.ph = (a.ph || []).filter(z => z !== p);
+    fig.remove(); await qFlushNow();
+    SBC.storage.from('portal-qsc').remove([p]).catch(() => {});
+  });
+}
+async function shrink(file){   // 사진을 긴 변 1600px JPEG로 줄여 올린다 (데이터 절약)
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.82));
+  } catch (e) { return file; }
+}
+async function qLoadPhotos(){
+  const imgs = [...$('#qForm').querySelectorAll('img[data-src]')], need = [...new Set(imgs.map(i => i.dataset.src).filter(p => !PHOTO_URL[p]))];
+  if (need.length) { const {data} = await SBC.storage.from('portal-qsc').createSignedUrls(need, 3600); (data || []).forEach(d => { if (d.signedUrl) PHOTO_URL[d.path] = d.signedUrl; }); }
+  imgs.forEach(i => { const u = PHOTO_URL[i.dataset.src]; if (u && i.src !== u) { i.src = u; i.onclick = () => window.open(u, '_blank', 'noopener'); } });
+}
+function qScoreUI(){
+  const R = qScore(QCUR.answers);
+  $('#qScoreBox').innerHTML = `${ring(R.pct, 84)}<div><span class="gr g-${esc(R.grade)}">${esc(R.grade)} 등급 · 배수 ×${R.mult}</span><div class="hint" style="margin-top:4px">답 ${R.done}/${R.n}${R.crit ? ' · <span class="tag crit">중대사항 미준수</span>' : ''}</div></div>`;
+  $('#qBarScore').innerHTML = `<b>${R.score}</b>/${R.max}점 · <span class="gr g-${esc(R.grade)}">${esc(R.grade)} ×${R.mult}</span> · 답 ${R.done}/${R.n}`;
+  document.querySelectorAll('.q-pp').forEach(e => { const P = R.parts[e.dataset.part]; e.innerHTML = P ? `<b>${P.s}</b><span class="hint">/${P.m}점</span>` : ''; });
+}
+function qQueue(){ if (!QCUR || !QCUR.ed) return; $('#qSaved').textContent = '저장 대기…'; clearTimeout(qTimer); qTimer = setTimeout(() => qFlushNow(), 1200); }
+function qFlushNow(submit = false){
+  clearTimeout(qTimer);
+  const Q = QCUR; if (!Q || !Q.ed) return Promise.resolve();
+  qBusy = qBusy.then(async () => {
+    try {
+      const r = await rpc('portal_qsc_save', {p: {id: Q.id, answers: Q.answers, comment: Q.comment || '', submit}});
+      Object.assign(Q, {status: r.status, score: r.score, grade: r.grade, mult: r.mult, submitted_at: r.submitted_at, updated_at: r.updated_at});
+      if ($('#qSaved')) $('#qSaved').textContent = '저장됨 ' + new Date().toTimeString().slice(0, 5);
+    } catch (e) { if ($('#qSaved')) $('#qSaved').textContent = '저장 실패 — ' + e.message; throw e; }
+  });
+  return qBusy.catch(e => { qBusy = Promise.resolve(); if (submit) throw e; });
+}
+function qSubmit(){
+  const R = qScore(QCUR.answers);
+  if (R.done < R.n) { const t = $('#qForm .q-it.todo'); if (t) { t.scrollIntoView({behavior: 'smooth', block: 'center'}); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1600); } toast(`답하지 않은 문항이 ${R.n - R.done}개 있습니다`); return; }
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>점검 제출</h3><p class="desc">${esc(qStore(QCUR.store_id).name)} · <b>${R.score}/${R.max}점 · ${esc(R.grade)} 등급 · 배수 ×${R.mult}</b>${R.crit ? ' · 중대사항 미준수' : ''}<br>제출하면 이 매장 담당 팀의 KPI(QSC 항목)에 바로 반영됩니다. 제출 후에는 본부장·관리자만 고칠 수 있습니다.</p>
+    <div class="btns"><span></span><div><button value="cancel" class="ghost">더 볼게요</button><button value="ok">제출</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value !== 'ok') return; ev.preventDefault(); $('#dlg').close();
+    try { await qFlushNow(true); toast('제출했습니다. KPI에 반영됐습니다'); await loadData(); closeQsc(); } catch (e) { toast('제출하지 못했습니다: ' + e.message); } };
+  $('#dlg').showModal();
+}
+function qDelete(){
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>작성 중인 점검 지우기</h3><p class="desc">${esc(qStore(QCUR.store_id).name)} 점검과 올린 사진을 모두 지웁니다. 되돌릴 수 없습니다.</p><div class="btns"><span></span><div><button value="cancel" class="ghost">취소</button><button value="ok" class="danger">지우기</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value !== 'ok') return; ev.preventDefault(); $('#dlg').close();
+    try { const paths = Object.values(QCUR.answers).flatMap(a => a.ph || []); if (paths.length) await SBC.storage.from('portal-qsc').remove(paths);
+      await rpc('portal_qsc_cancel', {p_id: QCUR.id}); toast('지웠습니다'); closeQsc(); } catch (e) { toast('지우지 못했습니다: ' + e.message); } };
+  $('#dlg').showModal();
+}
+function qCancelSubmitted(){
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>제출한 점검 취소</h3><p class="desc">${esc(qStore(QCUR.store_id).name)} 점검을 무효로 하고 이달 QSC 점수·KPI를 다시 계산합니다. 기록과 사진은 남습니다.</p><div class="btns"><span></span><div><button value="cancel" class="ghost">닫기</button><button value="ok" class="danger">점검 취소</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value !== 'ok') return; ev.preventDefault(); $('#dlg').close();
+    try { await rpc('portal_qsc_cancel', {p_id: QCUR.id}); toast('취소했습니다'); await loadData(); closeQsc(); } catch (e) { toast('취소하지 못했습니다: ' + e.message); } };
+  $('#dlg').showModal();
+}
+$('#qRuleEdit').onclick = () => {
+  const G = QRULE.grades, fm = $('#dlgForm');
+  fm.innerHTML = `<h3>QSC 등급·배수 기준</h3><p class="desc">점수(100점 기준)가 구간 이상이면 그 등급·배수가 붙습니다. 위에서부터 높은 순서로 적어 주세요. 바꾼 기준은 이후 제출하는 점검부터 적용됩니다.</p>
+    <table class="tbl"><thead><tr><th class="l">등급</th><th>점수 이상</th><th>배수</th></tr></thead><tbody>${G.map((g, i) => `<tr><td class="l"><input type="text" value="${esc(g[1])}" data-k="g${i}" style="width:60px" aria-label="등급 이름"></td><td><input type="number" value="${g[0]}" data-k="m${i}" style="width:90px" aria-label="점수 이상"></td><td><input type="number" step="0.05" value="${g[2]}" data-k="x${i}" style="width:90px" aria-label="배수"></td></tr>`).join('')}</tbody></table>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="qCap" style="width:auto" ${QRULE.criticalCap ? 'checked' : ''}> 중대사항(법적사항) 미준수 시 등급을 <input type="text" id="qCapG" value="${esc(QRULE.criticalGrade || 'D')}" style="width:50px"> 로 고정</label>
+    <div class="btns"><span></span><div><button value="cancel" class="ghost">취소</button><button value="ok">저장</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value !== 'ok') return; ev.preventDefault();
+    const v = k => fm.querySelector(`[data-k="${k}"]`).value;
+    const grades = G.map((g, i) => [+v('m' + i), v('g' + i).trim() || g[1], +v('x' + i)]).sort((a, b) => b[0] - a[0]);
+    if (grades.some(g => !isFinite(g[0]) || !isFinite(g[2]) || g[2] <= 0)) { toast('숫자를 확인하세요'); return; }
+    grades[grades.length - 1][0] = 0;
+    const doc = {...QRULE, grades, criticalCap: $('#qCap').checked, criticalGrade: $('#qCapG').value.trim() || 'D'};
+    try { await rpc('portal_qsc_set_rule', {p_doc: doc}); QRULE = doc; $('#dlg').close(); toast('기준을 저장했습니다'); renderQsc(); } catch (e) { toast(e.message); } };
+  $('#dlg').showModal();
+};
+
+/* ================= 점주 소통 (노션 회의록 → 포털 → 보고서) ================= */
+let CM = {st: null, rows: [], repSel: null};
+const NOTION_INT = 'https://www.notion.so/profile/integrations', SB_SECRETS = 'https://supabase.com/dashboard/project/jebngmxxdqzqgpynojbk/functions/secrets';
+const cmOpen = r => r.followup && !/완료/.test(r.status || '');
+async function renderComms(force){
+  if (!CM.st || force) { try { CM.st = await callFn('portal-notion', {action: 'status'}); } catch (e) { CM.st = {error: e.message}; } }
+  const S = CM.st;
+  $('#cmSetup').classList.toggle('hidden', !!S.connected); $('#cmMain').classList.toggle('hidden', !S.connected);
+  if (!S.connected) {
+    const steps = `<ol class="notes"><li><a href="${NOTION_INT}" target="_blank" rel="noopener">노션 통합 페이지</a>에서 <b>새 API 통합</b> → 이름 ‘운영본부 포털’, 내부, 기능은 <b>콘텐츠 읽기·업데이트·삽입</b>.</li>
+      <li>노션에 빈 페이지 ‘점주 소통 기록’을 만들고 오른쪽 위 <b>··· → 연결</b>에서 ‘운영본부 포털’을 추가.</li>
+      <li>통합의 <b>내부 통합 시크릿</b>(ntn_로 시작)을 <a href="${SB_SECRETS}" target="_blank" rel="noopener">슈퍼베이스 비밀값</a>에 이름 <code>NOTION_TOKEN</code>으로 저장 (채팅·메일로 보내지 마세요).</li>
+      <li>아래에 2번 페이지 링크를 붙여 넣고 <b>연결하기</b> → 포털이 그 안에 표(매장·날짜·유형·담당자·요청사항·후속조치·상태)를 만듭니다.</li></ol>`;
+    $('#cmSetup').innerHTML = `<div class="card-h"><h3>노션 연결</h3><span class="hint">${S.error ? esc(S.error) : S.token ? '노션 키 등록됨 ✓' : '노션 키 미등록'}</span></div>
+      <p class="desc">SV·팀장이 점주님과 통화·방문·회의한 내용을 노션에 적거나 노션 AI 회의 노트로 녹음하면, 포털이 가져와 매장별로 모으고 보고서를 만듭니다.</p>${steps}
+      ${can('comms.setup') ? `<div class="filters" style="margin-top:12px"><input type="text" id="cmPage" placeholder="https://www.notion.so/... (페이지 또는 이미 만든 표 링크)" style="flex:1;min-width:280px" aria-label="노션 페이지 링크"><button type="button" id="cmConnect" ${S.token ? '' : 'disabled'}>연결하기</button></div>` : '<p class="hint">본부장·관리자가 연결하면 여기에서 기록을 볼 수 있습니다.</p>'}`;
+    if ($('#cmConnect')) $('#cmConnect').onclick = async () => {
+      const b = $('#cmConnect'); b.disabled = true; b.textContent = '연결 중…';
+      try { await callFn('portal-notion', {action: 'setup', page: $('#cmPage').value.trim()}); toast('노션에 ‘점주 소통 기록’ 표를 만들었습니다'); await callFn('portal-notion', {action: 'sync'}).catch(() => {}); renderComms(true); }
+      catch (e) { toast('연결하지 못했습니다: ' + e.message); b.disabled = false; b.textContent = '연결하기'; }
+    };
+    return;
+  }
+  if (!$('#cmFrom').value) { $('#cmFrom').value = today().slice(0, 8) + '01'; $('#cmTo').value = today(); }
+  $('#cmOpen').href = S.url || '#';
+  $('#cmSync').textContent = S.lastSync ? `마지막 가져오기 ${kst(S.lastSync)}` : '아직 가져오지 않음';
+  $('#cmPull').classList.toggle('hidden', !can('comms.sync'));
+  $('#cmRep').classList.toggle('hidden', !can('comms.reportview'));
+  $('#cmRepMake').classList.toggle('hidden', !can('comms.report'));
+  try { CM.rows = await selAll('portal_comms', 'id, store_id, store_name, date, kind, owner, title, requests, followup, status, url', b => b.gte('date', $('#cmFrom').value).lte('date', $('#cmTo').value).order('date', {ascending: false})); }
+  catch (e) { $('#cmTbl').innerHTML = `<tr><td class="hint l">${esc(e.message)}</td></tr>`; return; }
+  const q = $('#cmQ').value.trim(), st = $('#cmState').value;
+  const rows = CM.rows.filter(r => (!st || cmOpen(r)) && (!q || [r.store_name, r.title, r.requests, r.followup, r.owner].join(' ').includes(q)));
+  const kinds = {}; rows.forEach(r => { kinds[r.kind || '기타'] = (kinds[r.kind || '기타'] || 0) + 1; });
+  const card = (lab, val, s2) => `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${s2}</div></div>`;
+  $('#cmKpis').innerHTML = card('소통 기록', `${rows.length}건`, Object.entries(kinds).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') || '–') +
+    card('매장', `${new Set(rows.filter(r => r.store_id).map(r => r.store_id)).size}곳`, `매장 미지정 ${rows.filter(r => !r.store_id).length}건`) +
+    card('후속조치 미완료', `${rows.filter(cmOpen).length}건`, '상태가 ‘완료’가 아닌 기록') +
+    card('담당자', `${new Set(rows.map(r => r.owner).filter(Boolean)).size}명`, '기록을 남긴 SV·팀장');
+  $('#cmTbl').innerHTML = `<thead><tr><th class="l">날짜</th><th class="l">매장</th><th class="l">유형</th><th class="l">담당</th><th class="l">제목</th><th class="l">요청사항</th><th class="l">후속조치</th><th class="l">상태</th></tr></thead><tbody>` +
+    (rows.map(r => { const s = r.store_id ? qStore(r.store_id) : null;
+      return `<tr class="click" data-id="${esc(r.id)}" tabindex="0"><td class="l">${esc(r.date || '')}</td><td class="l">${s ? esc(s.name) + typeTag(s) : `<span class="tag warn">${esc(r.store_name || '미지정')}</span>`}</td><td class="l">${esc(r.kind || '')}</td><td class="l">${esc(r.owner || '')}</td>
+        <td class="l cm-cell"><b>${esc(r.title || '')}</b></td><td class="l cm-cell">${esc(r.requests || '')}</td><td class="l cm-cell">${esc(r.followup || '')}</td>
+        <td class="l">${r.status ? `<span class="tag ${/완료/.test(r.status) ? '' : /확인/.test(r.status) ? 'crit' : 'warn'}">${esc(r.status)}</span>` : ''}</td></tr>`; }).join('') ||
+      `<tr><td colspan="8" class="hint l">이 기간 기록이 없습니다. 노션에 기록을 남긴 뒤 ‘노션에서 가져오기’를 누르세요 (매일 아침 자동으로도 가져옵니다).</td></tr>`) + '</tbody>';
+  $('#cmTbl').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => showComm(tr.dataset.id); tr.onkeydown = e => { if (e.key === 'Enter') showComm(tr.dataset.id); }; });
+  if (can('comms.reportview')) renderCmReports();
+}
+async function showComm(id){
+  const {data: r} = await SBC.from('portal_comms').select('*').eq('id', id).maybeSingle();
+  if (!r) return;
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>${esc(r.title || '')}</h3><dl class="facts"><dt>매장</dt><dd>${esc(r.store_name || '미지정')}</dd><dt>날짜</dt><dd>${esc(r.date || '')} · ${esc(r.kind || '')}</dd><dt>담당</dt><dd>${esc(r.owner || '')}</dd>
+    <dt>요청사항</dt><dd>${esc(r.requests || '–')}</dd><dt>후속조치</dt><dd>${esc(r.followup || '–')}</dd><dt>상태</dt><dd>${esc(r.status || '–')}</dd></dl>
+    <div class="cm-body">${esc(r.body || '(본문 없음)')}</div>
+    <div class="btns"><a class="btn-like ghost-like" href="${esc(r.url)}" target="_blank" rel="noopener">노션에서 열기 ↗</a><button value="x" class="ghost">닫기</button></div>`;
+  fm.onsubmit = null; $('#dlg').showModal();
+}
+['#cmFrom', '#cmTo', '#cmState'].forEach(s => $(s).onchange = () => renderComms());
+$('#cmQ').oninput = () => { clearTimeout($('#cmQ')._t); $('#cmQ')._t = setTimeout(() => renderComms(), 250); };
+$('#cmPull').onclick = async () => {
+  const b = $('#cmPull'); b.disabled = true; b.textContent = '가져오는 중…'; let n = 0;
+  try { for (let i = 0; i < 10; i++) { const r = await callFn('portal-notion', {action: 'sync'}); n += r.synced; if (!r.more) break; } toast(`노션 기록 ${n}건을 가져왔습니다`); await renderComms(true); }
+  catch (e) { toast('가져오지 못했습니다: ' + e.message); }
+  finally { b.disabled = false; b.textContent = '노션에서 가져오기'; }
+};
+async function renderCmReports(){
+  if (!$('#cmAi').dataset.done) { $('#cmAi').dataset.done = 1; $('#cmAi').textContent = CM.st.ai ? 'AI가 기록 내용만 근거로 반복 이슈·미완료 후속조치를 정리합니다.' : 'AI 키가 없어 정해진 틀로 정리합니다 (ANTHROPIC_API_KEY 등록 시 AI 작성).'; }
+  let list = [];
+  try { list = await selAll('portal_comms_reports', 'id, d_from, d_to, model, created_at', b => b.order('created_at', {ascending: false})); } catch (e) { $('#cmRepList').innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+  $('#cmRepList').innerHTML = list.map(r => `<button type="button" class="rep-item ${r.id === CM.repSel ? 'on' : ''}" data-id="${r.id}"><b>${esc(r.d_from)} ~ ${esc(r.d_to.slice(5))}</b><span class="hint">${esc(r.model || '')} · ${esc(kst(r.created_at))}</span></button>`).join('') || '<p class="hint">아직 만든 보고서가 없습니다.</p>';
+  $('#cmRepList').querySelectorAll('.rep-item').forEach(b => b.onclick = () => showCmReport(+b.dataset.id));
+  if (!CM.repSel && list[0]) showCmReport(list[0].id);
+}
+async function showCmReport(id){
+  CM.repSel = id;
+  document.querySelectorAll('#cmRepList .rep-item').forEach(b => b.classList.toggle('on', +b.dataset.id === id));
+  const {data} = await SBC.from('portal_comms_reports').select('*').eq('id', id).maybeSingle();
+  if (!data) return;
+  $('#cmRepTitle').textContent = `${data.d_from} ~ ${data.d_to} 점주 소통 보고`;
+  $('#cmRepBody').innerHTML = md(data.body) + `<p class="hint rep-meta">작성 ${esc(kst(data.created_at))} · ${esc(data.model || '')}</p>`;
+  $('#cmRepBody').dataset.raw = data.body;
+}
+$('#cmRepGo').onclick = async () => {
+  const from = $('#cmFrom').value, to = $('#cmTo').value, fm = $('#dlgForm');
+  fm.innerHTML = `<h3>소통 보고서 만드는 중</h3><div role="status" aria-live="polite"><ul class="steps"><li class="ok"><span class="ic">✓</span><span>${esc(from)} ~ ${esc(to)} 기록 모으기</span><span class="t2">완료</span></li><li class="run"><span class="ic"></span><span>보고서 쓰기 (AI는 30초~1분)</span><span class="t2">쓰는 중</span></li></ul></div><div class="btns"><span></span><button value="x" class="ghost">닫기</button></div>`;
+  fm.onsubmit = null; $('#dlg').showModal();
+  try { const r = await callFn('portal-notion', {action: 'report', from, to}); $('#dlg').close(); toast(r.note ? `보고서를 만들었습니다 (${r.note})` : '보고서를 만들었습니다'); CM.repSel = r.id; renderCmReports(); showCmReport(r.id); }
+  catch (e) { $('#dlg').close(); toast('보고서를 만들지 못했습니다: ' + e.message); }
+};
+$('#cmRepCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#cmRepBody').dataset.raw || $('#cmRepBody').innerText); toast('복사했습니다'); } catch (e) { toast('복사하지 못했습니다'); } };
+
 /* ================= 설정 (계정·권한) ================= */
 const PERM_GUIDE = [
   ['대시보드 보기', '전체', '전체', '전체', '자기 조직 매장', '자기 담당 매장'],
@@ -1132,6 +1468,12 @@ const PERM_GUIDE = [
   ['데이터 갱신·연결 관리', '○', '○', '–', '–', '–'],
   ['일일 보고서 보기', '○', '○', '○', '–', '–'],
   ['일일 보고서 만들기', '○', '○', '–', '–', '–'],
+  ['QSC 점검 보기', '전체', '전체', '전체', '자기 조직 매장', '자기 매장'],
+  ['QSC 점검하기(매장 현장)', '○', '○', '–', '자기 조직 매장', '자기 매장'],
+  ['QSC 제출 후 수정·취소, 등급·배수 기준', '○', '○', '–', '–', '–'],
+  ['점주 소통 기록 보기(노션)', '전체', '전체', '전체', '자기 조직 매장', '자기 매장'],
+  ['노션에서 가져오기', '○', '○', '–', '○', '○'],
+  ['노션 연결·소통 보고서 만들기', '○', '○', '보고서 보기', '–', '–'],
   ['계정 만들기·권한 바꾸기', '○', '○ (관리자 계정 제외)', '–', '–', '–'],
 ];
 let USERS = [];
@@ -1200,7 +1542,9 @@ async function loadOrg(){
   BASE = JSON.stringify(ORG);
 }
 async function loadData(){
-  const [meta, rows, inp] = await Promise.all([SBC.from('portal_meta').select('doc').eq('key', 'dashboard').maybeSingle(), selAll('portal_stores', 'doc'), selAll('portal_inputs', 'ds, month, store_id, vals')]);
+  const [meta, rows, inp, qm] = await Promise.all([SBC.from('portal_meta').select('doc').eq('key', 'dashboard').maybeSingle(), selAll('portal_stores', 'doc'), selAll('portal_inputs', 'ds, month, store_id, vals'),
+    SBC.from('portal_meta').select('key, doc').in('key', ['qsc_rule', 'qsc_checklist'])]);
+  (qm.data || []).forEach(r => { if (r.key === 'qsc_rule') QRULE = r.doc; else QCL = r.doc; });
   DATA = meta.data ? {...meta.data.doc, stores: rows.map(r => r.doc)} : null;
   INPUTS = {};
   inp.forEach(r => { ((INPUTS[r.ds] = INPUTS[r.ds] || {})[r.month] = INPUTS[r.ds][r.month] || {})[r.store_id] = r.vals; });

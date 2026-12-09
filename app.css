@@ -263,3 +263,51 @@ textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(
 #usTbl input[type=text]{width:120px;min-height:32px}#usTbl select{min-height:32px}
 @media print{body.print-report .top,body.print-report main>section:not(#tab-report),body.print-report .rep-list,body.print-report #repTitle+span{display:none!important}
   body.print-report #tab-report{display:block!important}body.print-report .grid-rep{display:block}body.print-report .card{border:0}}
+/* ===== QSC 점검 ===== */
+.click{cursor:pointer}.click:hover td{background:var(--c1s)}
+.q-todo,.q-pick{display:flex;flex-wrap:wrap;gap:6px;max-height:420px;overflow:auto}
+.q-pick{max-height:56vh;margin-top:10px}
+.q-chip{display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);font-weight:600;font-size:13px;padding:6px 10px;min-height:44px;text-align:left}
+.q-chip small{font-weight:400;color:var(--ink3);font-size:11px}
+.q-chip:hover:not(:disabled){border-color:var(--c1);background:var(--c1s)}
+.q-head{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;position:sticky;top:64px;z-index:5}
+.q-title h3{font-size:17px}
+.q-score{display:flex;gap:12px;align-items:center}
+@media(max-width:700px){.q-head{grid-template-columns:1fr;position:static}.q-head #qBack{justify-self:start}}
+.q-part h3{font-size:16px}
+.q-pp{font-variant-numeric:tabular-nums}
+.q-sub{font-size:12px;font-weight:700;color:var(--ink2);margin:16px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--grid)}
+.q-it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--grid);align-items:center}
+.q-it:last-child{border-bottom:0}
+.q-it.todo .q-q b::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:6px;vertical-align:2px}
+.q-it.flash{animation:qflash 1.6s}
+@keyframes qflash{0%,60%{background:var(--warnbg)}100%{background:transparent}}
+.q-q .hint{margin-top:2px}
+.q-opts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.q-opts button{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;min-height:44px;min-width:64px;display:flex;flex-direction:column;align-items:center;line-height:1.2;padding:6px 12px}
+.q-opts button small{font-weight:400;font-size:11px;color:var(--ink3)}
+.q-opts button.on{background:var(--gS);border-color:var(--gS);color:#fff}
+.q-opts button.on.bad{background:var(--gD);border-color:var(--gD)}
+.q-opts button.on small{color:#fff}
+.q-opts button:disabled{opacity:1}.q-opts button:disabled:not(.on){opacity:.5}
+.q-extra{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+.q-extra .q-memo{flex:1}
+.q-cam{font-size:13px;min-height:36px;white-space:nowrap}
+.q-photos{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.q-photos:empty{display:none}
+.q-photos figure{position:relative;margin:0;width:96px;height:96px;border-radius:8px;overflow:hidden;background:var(--grid)}
+.q-photos img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.q-x{position:absolute;top:4px;right:4px;min-height:0;width:26px;height:26px;padding:0;border-radius:50%;background:rgba(0,0,0,.6);font-size:15px;line-height:1}
+@media(max-width:700px){.q-it{grid-template-columns:1fr}.q-opts{justify-content:flex-start}.q-opts button{flex:1}}
+.q-bar{position:sticky;bottom:0;z-index:6;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+.q-bar-btns{margin-left:auto;display:flex;gap:8px}
+textarea{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button.danger{background:var(--crit)}
+.ghost-like{background:transparent!important;color:var(--ink2)!important;border:1px solid var(--line);font-weight:500;text-decoration:none}
+/* ===== 점주 소통 ===== */
+.cm-cell{max-width:260px;white-space:normal}
+.cm-body{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:50vh;overflow:auto;margin-top:12px}
+#dlg:has(.cm-body){max-width:min(760px,94vw)}
+@media print{body.print-qsc .top,body.print-qsc #qList,body.print-qsc .q-bar,body.print-qsc .q-cam,body.print-qsc #qBack{display:none!important}
+  body.print-qsc main>section:not(#tab-qsc){display:none!important}body.print-qsc #tab-qsc{display:block!important}body.print-qsc .q-head{position:static}
+  body.print-qsc .card{break-inside:avoid;border:0}body.print-qsc .q-opts button:not(.on){display:none}}
