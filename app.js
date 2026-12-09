@@ -1203,8 +1203,10 @@ $('#qNew').onclick = () => {
 async function startQsc(sid){
   const mine = QROWS.find(r => r.store_id === sid && r.status === 'draft' && r.inspector === ME.user_id);
   if (mine) return openQsc(mine.id);
-  try { const r = await rpc('portal_qsc_save', {p: {store_id: sid, answers: {}}}); toast(`${qStore(sid).name} 점검을 시작합니다`); openQsc(r.id); }
-  catch (e) { toast('시작하지 못했습니다: ' + e.message); }
+  // 매장만 눌렀을 때는 저장하지 않고, 첫 답을 고르면 그때 점검 기록을 만든다 (빈 기록 방지)
+  QCUR = {id: null, store_id: sid, status: 'draft', answers: {}, comment: '', ed: true, inspector: ME.user_id, inspector_name: ME.name, updated_at: new Date().toISOString()};
+  $('#qList').classList.add('hidden'); $('#qForm').classList.remove('hidden');
+  renderQForm(); window.scrollTo(0, 0);
 }
 async function openQsc(id){
   const {data, error} = await SBC.from('portal_qsc').select('*').eq('id', id).maybeSingle();
@@ -1264,6 +1266,8 @@ function bindQItem(box){
   const file = box.querySelector('input[type=file]');
   if (file) file.onchange = async () => {
     const files = [...file.files]; file.value = '';
+    if (!Q.id) { await qFlushNow(); if (!Q.id) { Q.answers[id] = {...(Q.answers[id] || {})}; await qFlushNow(); } }
+    if (!Q.id) { toast('점검 기록을 먼저 저장하지 못했습니다'); return; }
     for (const f of files) {
       const path = `${Q.id}/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.jpg`;
       $('#qSaved').textContent = '사진 올리는 중…';
@@ -1311,10 +1315,11 @@ function qQueue(){ if (!QCUR || !QCUR.ed) return; $('#qSaved').textContent = '�
 function qFlushNow(submit = false){
   clearTimeout(qTimer);
   const Q = QCUR; if (!Q || !Q.ed) return Promise.resolve();
+  if (!Q.id && !submit && !Object.keys(Q.answers).length && !(Q.comment || '').trim()) return Promise.resolve();
   qBusy = qBusy.then(async () => {
     try {
-      const r = await rpc('portal_qsc_save', {p: {id: Q.id, answers: Q.answers, comment: Q.comment || '', submit}});
-      Object.assign(Q, {status: r.status, score: r.score, grade: r.grade, mult: r.mult, submitted_at: r.submitted_at, updated_at: r.updated_at});
+      const r = await rpc('portal_qsc_save', {p: {id: Q.id || undefined, store_id: Q.store_id, answers: Q.answers, comment: Q.comment || '', submit}});
+      Object.assign(Q, {id: r.id, status: r.status, score: r.score, grade: r.grade, mult: r.mult, submitted_at: r.submitted_at, updated_at: r.updated_at});
       if ($('#qSaved')) $('#qSaved').textContent = '저장됨 ' + new Date().toTimeString().slice(0, 5);
     } catch (e) { if ($('#qSaved')) $('#qSaved').textContent = '저장 실패 — ' + e.message; throw e; }
   });
@@ -1331,6 +1336,7 @@ function qSubmit(){
   $('#dlg').showModal();
 }
 function qDelete(){
+  if (!QCUR.id) { closeQsc(); return; }
   const fm = $('#dlgForm');
   fm.innerHTML = `<h3>작성 중인 점검 지우기</h3><p class="desc">${esc(qStore(QCUR.store_id).name)} 점검과 올린 사진을 모두 지웁니다. 되돌릴 수 없습니다.</p><div class="btns"><span></span><div><button value="cancel" class="ghost">취소</button><button value="ok" class="danger">지우기</button></div></div>`;
   fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value !== 'ok') return; ev.preventDefault(); $('#dlg').close();
