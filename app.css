@@ -385,6 +385,13 @@ button.rec{color:var(--crit)!important;border-color:var(--crit)!important;font-w
 .ai-asked{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:2px}
 .ai-rep{font-size:14px;margin-top:8px}.ai-rep h3{font-size:14.5px}.ai-rep h2{font-size:17px}
 .ai-act{display:flex;gap:8px;margin-top:8px}
+.ai-free{display:grid;gap:10px;border:1px solid var(--line);border-radius:16px;padding:14px}
+.ai-free>b{font-size:15px}.ai-free p{margin:0}.ai-free .ai-qh{margin:4px 0 0}.ai-free .ai-own{margin:0}
+.ai-ok{padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--good) 14%,var(--card));display:grid;gap:6px;font-size:13px}
+.ai-ok>b{color:var(--good)}
+.ai-open{justify-self:start;font-size:12.5px;font-weight:600;color:var(--ink);text-decoration:underline}
+.ai-raw{margin-top:8px;font-size:12.5px}.ai-raw summary{cursor:pointer;color:var(--ink3)}
+.ai-raw textarea{width:100%;min-height:140px;margin-top:6px;font:12px/1.5 ui-monospace,monospace;resize:vertical}
 @media(max-width:700px){.ai-fab{right:12px;bottom:12px}}
 @media (prefers-reduced-motion:reduce){.ai-panel,.ai-panel.open{transition:none}.ai-spin{animation:none}}
 @media print{.ai-fab,.ai-panel{display:none!important}}

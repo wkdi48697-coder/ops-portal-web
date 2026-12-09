@@ -1951,7 +1951,7 @@ $('#loginForm').onsubmit = async e => {
 };
 /* ================= AI 비서: 매장 분석 · 묻지 않은 질문 찾기 =================
    화면이 이미 가진 숫자(내 권한 안)만 모아 서버 함수 portal-ai 로 보냅니다. 점주 소통은 요청·후속조치만 보내고 원문은 보내지 않습니다. */
-const AI = {status: null, scan: null, scanKey: '', probe: {}, sid: null, view: 'home'};
+const AI = {status: null, scan: null, scanKey: '', probe: {}, ff: {}, sid: null, view: 'home'};
 const aiMonth = () => ($('#fMonth') && $('#fMonth').value) || DATA.cur;
 const r4 = v => v == null || !isFinite(v) ? null : +v.toFixed(4);
 function aiEnsure(){
@@ -1988,9 +1988,100 @@ async function aiStatus(){
 }
 const aiWait = t => `<div class="ai-wait" role="status"><span class="ai-spin" aria-hidden="true"></span><div><b>${esc(t)}</b><div class="hint">보통 20~40초 걸립니다. 창을 닫아도 계속됩니다.</div></div></div>`;
 const aiErr = (m, retry) => `<div class="ai-err"><b>분석하지 못했습니다</b><div>${esc(m)}</div>${retry ? `<button type="button" class="ghost" data-retry>다시 시도</button>` : ''}</div>`;
-function aiOff(st){
-  const admin = can('users');
-  return `<div class="ai-err"><b>AI가 아직 연결되지 않았습니다</b><div>${st.err ? esc(st.err) : 'AI 키가 등록되지 않았습니다.'}</div>${admin ? '<div class="hint" style="margin-top:6px">슈퍼베이스 → Edge Functions에 <b>portal-ai</b> 함수를 올리고, Secrets에 <b>ANTHROPIC_API_KEY</b>를 넣으면 켜집니다.</div>' : '<div class="hint" style="margin-top:6px">본부장·관리자에게 AI 연결을 요청하세요.</div>'}</div>`;
+/* ---- 무료 방식: 자료와 질문을 복사해 claude.ai 에 붙여넣기 ----
+   서버에 AI 키가 없으면 이 방식으로 동작합니다. 각자 쓰는 클로드 구독으로 답을 받으므로 사이트 비용이 들지 않습니다. */
+const AI_SYS = `너는 생활맥주(수제맥주 프랜차이즈) 직영·가맹운영본부의 매장 분석 비서다. 읽는 사람은 본부장·팀장·담당자다.
+
+자료
+- 매출은 OKPOS 실매출(VAT 포함). 일평균 = 매출 ÷ 영업일수(매출이 있는 날). 진행 중인 달(partial 표시)은 그날까지라 합계가 작다 — 진행 중인 달은 합계가 아니라 일평균으로만 비교한다.
+- 동원 배송 = 본사 지정 식자재(동원홈푸드) 배송액, VAT 별도. 비율 = 동원 배송 ÷ 매출 가액. 직영은 식재료율, 가맹은 본사 사입 비율이다. 가맹의 비율이 낮거나 0이면 사입 이탈(사입 외 구매) 의심 신호다.
+- peer = 같은 구분(직영/가맹) 운영 매장 비교값. QSC = 본부 위생·서비스 점검(100점). comms = 점주 소통 기록(요청·후속조치). 비율 값은 0~1 소수다.
+
+원칙
+- 받은 숫자만 근거로 쓴다. 숫자를 지어내지 않는다. 계산한 값은 어떻게 계산했는지 짧게 밝힌다.
+- 자료로 확인되는 사실과 추정(가설)을 구분한다. 추정에는 "가능성", "확인 필요"를 붙이고, 무엇을 보면 확인되는지 적는다.
+- 자료에 없는 원인(상권 변화, 인력, 경쟁점, 날씨 등)은 단정하지 말고 확인할 질문으로 바꾼다.
+- 짧고 구체적으로. 한국어 존댓말, 보고서 문체. 금액은 만원·억원 단위로 읽기 쉽게.`;
+const AI_REP = `보고서 형식:
+## 한 줄 결론
+### 근거 (자료로 확인되는 것)
+### 가능한 원인 (추정 — 확인 방법과 함께)
+### 지금 할 일 (담당자가 이번 주에 할 수 있는 것 3개 이내)
+### 더 필요한 자료`;
+function aiPrompt(kind, facts, q){
+  const ask = kind === 'scan'
+    ? `아래는 ${facts.month} 기준 내가 볼 수 있는 운영 매장 전체 숫자다. 내가 묻지 않았더라도 지금 문제가 있거나 곧 문제가 될 매장, 그리고 눈에 띄게 잘되는 매장을 골라라.
+
+답 형식:
+- 먼저 전체 상황을 한두 문장으로.
+- 살펴볼 매장 5~8곳 (나빠지는 곳 위주, 눈에 띄게 잘되는 곳 1~2곳 포함). 매장마다: 매장명 · 나빠짐/지켜볼 곳/잘됨 · 숫자 근거 한 문장 · 내가 확인해야 할 질문 한 문장.
+- 질문에는 1번부터 번호를 붙이고, 마지막 줄에 "번호를 고르시면 보고서를 써 드립니다."라고 써라.
+내가 번호를 고르면 그 질문에 답하는 짧은 보고서를 아래 형식으로 써라. 자료가 모자라면 무엇이 더 필요한지 말해라.
+
+${AI_REP}`
+    : kind === 'probe'
+    ? `아래는 한 매장의 자료다. 이 매장이 잘되고 있는지 나빠지고 있는지 진단하고, 내가 묻지 않았더라도 확인해야 할 문제를 스스로 찾아 질문 선택지로 만들어라. 잘되는 매장이면 "왜 잘되는가, 다른 매장에 옮길 수 있는가" 쪽 질문도 넣어라.
+
+답 형식:
+- 판정(좋음/보통/주의/위험 중 하나)과 한 줄 진단
+- 요약 2~3문장 (숫자 근거 포함)
+- 눈에 띄는 신호 3~6개 (좋은 신호·나쁜 신호 표시)
+- "물어보지 않으셨지만 확인해 볼 질문" 3~5개: 중요한 순으로 1번부터 번호, 질문마다 숫자 근거 한 문장
+- 마지막 줄: "번호를 고르시면 보고서를 써 드립니다."
+내가 번호를 고르거나 직접 질문하면 그 질문에 답하는 짧은 보고서를 아래 형식으로 써라.
+
+${AI_REP}`
+    : `아래 매장 자료로 이 질문에 답하는 짧은 보고서를 써라.
+
+질문: ${q}
+
+${AI_REP}`;
+  return `${AI_SYS}\n\n---\n\n${ask}\n\n<자료>\n${JSON.stringify(facts)}\n</자료>`;
+}
+const AI_URL = 'https://claude.ai/new';
+function aiClaude(text, box){
+  const show = ok => {
+    box.innerHTML = (ok
+      ? `<div class="ai-ok"><b>✓ 복사했습니다</b><div>클로드 창의 입력칸에 <b>붙여넣기</b>(PC는 Ctrl+V, 휴대폰은 길게 눌러 붙여넣기)하고 보내세요.</div><a class="ai-open" href="${AI_URL}" target="_blank" rel="noopener">클로드 창이 안 열렸다면 여기를 누르세요 ↗</a></div>`
+      : `<div class="ai-err"><b>자동 복사가 되지 않았습니다</b><div>아래 글을 전부 선택해 복사한 뒤 클로드에 붙여넣으세요.</div><a class="ai-open" href="${AI_URL}" target="_blank" rel="noopener">클로드 열기 ↗</a></div>`)
+      + `<details class="ai-raw"${ok ? '' : ' open'}><summary>보낼 내용 보기 (${text.length.toLocaleString()}자)</summary><textarea readonly aria-label="클로드에 붙여넣을 내용"></textarea></details>`;
+    const ta = box.querySelector('textarea'); ta.value = text;
+    if (!ok) { ta.focus(); ta.select(); }
+    box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  };
+  const cb = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard'));
+  cb.then(() => { const w = window.open(AI_URL, '_blank'); if (w) w.opener = null; show(true); }, () => show(false));
+}
+const aiFreeNote = `<p class="hint">자료와 질문을 복사하고 claude.ai 를 엽니다. 각자 쓰는 클로드 계정으로 답을 받으므로 사이트 비용은 들지 않습니다. 점주 소통은 요청·후속조치만 들어갑니다.</p>`;
+function aiFreeHome(intro){
+  const b = $('#aiBody');
+  b.innerHTML = intro + `<div class="ai-free"><b>클로드에게 맡기기 (무료)</b>${aiFreeNote}
+    <button type="button" id="aiScanGo" class="ai-go">오늘 살펴볼 매장 찾기 — 복사하고 클로드 열기</button>
+    <p class="hint">클로드가 살펴볼 매장과 질문 선택지를 번호로 줍니다. 번호를 고르면 보고서를 써 줍니다.</p><div id="aiClMsg"></div></div>`;
+  $('#aiScanGo').onclick = () => aiClaude(aiPrompt('scan', aiScanFacts()), $('#aiClMsg'));
+}
+function aiFreeStore(id, s, r, box){
+  const key = id + '|' + aiMonth();
+  const qs = [r.chg != null && r.chg < 0 ? '일평균 매출이 지난달보다 왜 줄었나?' : '이 매장은 왜 잘되고 있나? 다른 매장에 옮길 수 있는 점은?',
+    s.type === '가맹' ? '동원 배송 비율로 보면 사입 이탈 가능성이 있나?' : '식재료율(동원 배송 비율)은 적정한가?',
+    '같은 구분 매장들과 비교하면 무엇이 다른가?',
+    ...(can('comms.view') ? ['점주 소통 기록에서 아직 해결되지 않은 일은 무엇인가?'] : []),
+    '다음 달에 담당자가 가장 먼저 할 일은?'];
+  box.innerHTML = `<div class="ai-free"><b>클로드에게 맡기기 (무료)</b>${aiFreeNote}
+    <button type="button" class="ai-go" id="aiProbeGo" disabled>이 매장 진단 — 복사하고 클로드 열기</button>
+    <p class="hint">클로드가 진단과 "물어보지 않았지만 확인할 질문"을 번호로 줍니다. 번호를 고르면 보고서를 써 줍니다.</p>
+    <h4 class="ai-qh">바로 물어보기</h4>
+    <div class="ai-qs">${qs.map((q, i) => `<button type="button" class="ai-q" data-i="${i}" disabled><span>${esc(q)}</span><small>이 질문으로 보고서 받기 — 복사하고 클로드 열기</small></button>`).join('')}</div>
+    <form class="ai-own" id="aiOwn"><input type="text" id="aiAsk" placeholder="직접 묻기: 예) 9월부터 왜 떨어졌나?" maxlength="300"><button type="submit" disabled>복사</button></form>
+    <div id="aiClMsg"></div></div>`;
+  const go = (kind, q) => { const f = AI.ff[key]; if (!f) return toast('자료를 모으는 중입니다'); aiClaude(aiPrompt(kind, f, q), $('#aiClMsg')); };
+  $('#aiProbeGo').onclick = () => go('probe');
+  box.querySelectorAll('.ai-qs .ai-q').forEach(x => x.onclick = () => go('answer', qs[+x.dataset.i]));
+  $('#aiOwn').onsubmit = e => { e.preventDefault(); const q = $('#aiAsk').value.trim(); if (q) go('answer', q); };
+  const ready = () => box.querySelectorAll('button').forEach(x => x.disabled = false);
+  if (AI.ff[key]) return ready();
+  aiStoreFacts(id).then(f => { AI.ff[key] = f; if (AI.view === 'store:' + id) ready(); },
+    e => { if (AI.view === 'store:' + id) $('#aiClMsg').innerHTML = aiErr('자료를 모으지 못했습니다 — ' + e.message); });
 }
 /* ---- 자료 모으기 ---- */
 function aiScanFacts(){
@@ -2027,9 +2118,11 @@ async function aiHome(){
   const b = $('#aiBody'), key = [aiMonth(), $('#fType').value, $('#fDept').value, $('#fPerson').value].join('|');
   const intro = `<p class="desc">내가 묻지 않았더라도 지금 봐야 할 매장과 질문을 AI가 먼저 찾아 줍니다. 대시보드 위 필터(월·구분·조직·담당자) 범위 안에서 봅니다. 매장별 상세 표의 행을 누르거나 위에서 매장을 찾아도 됩니다.</p>`;
   if (AI.scan && AI.scanKey === key) return aiScanView();
+  b.innerHTML = intro;
+  const st = await aiStatus(); if (AI.view !== 'home') return;
+  if (!st.ai) return aiFreeHome(intro);
   b.innerHTML = intro + `<button type="button" id="aiScanGo" class="ai-go">오늘 살펴볼 매장 찾기</button>`;
   $('#aiScanGo').onclick = async () => {
-    const st = await aiStatus(); if (!st.ai) { b.innerHTML = intro + aiOff(st); return; }
     b.innerHTML = aiWait('전체 매장 숫자를 살펴보는 중');
     try { AI.scan = await callFn('portal-ai', {action: 'scan', facts: aiScanFacts()}); AI.scanKey = key; if (AI.view === 'home') aiScanView(); }
     catch (e) { if (AI.view !== 'home') return; b.innerHTML = aiErr(e.message, true); b.querySelector('[data-retry]').onclick = aiHome; }
@@ -2061,7 +2154,8 @@ async function aiStore(id, question){
     <div class="ai-nums"><div><span class="hint">매출</span><b>${r.sil ? eok(r.sil) + '원' : '–'}</b></div><div><span class="hint">일평균</span><b>${r.avg ? eok(r.avg) + '원' : '–'}</b><span>${delta(r.chg)}</span></div><div><span class="hint">동원 비율</span><b>${pct(r.ratio)}</b></div></div>
     ${aiSpark(s)}</div><div id="aiStoreBody"></div>`;
   const box = $('#aiStoreBody'), st = await aiStatus();
-  if (!st.ai) { box.innerHTML = aiOff(st); return; }
+  if (AI.view !== 'store:' + id) return;
+  if (!st.ai) return aiFreeStore(id, s, r, box);
   const key = id + '|' + aiMonth();
   if (!AI.probe[key]) {
     box.innerHTML = aiWait('이 매장을 진단하는 중');
