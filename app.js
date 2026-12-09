@@ -530,14 +530,15 @@ function renderDash(){
   // 주의 매장
   $('#riskCount').textContent = riskRows.length + '곳';
   $('#riskList').innerHTML = riskRows.sort((a, b) => b.k.filter(k => k[0] === 'crit').length - a.k.filter(k => k[0] === 'crit').length).map(({r, k}) =>
-    `<div class="risk"><b>${esc(r.name)}</b> <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span><div class="who">${esc(r.person || '미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${r.sil ? eok(r.sil) + '원' : '매출 없음'}</div>${k.map(([c, txt]) => `<span class="tag ${c}">${esc(txt)}</span>`).join('')}</div>`).join('') || '<span class="hint">해당 매장이 없습니다.</span>';
+    `<div class="risk click" data-sid="${esc(r.id)}" tabindex="0" role="button" title="누르면 AI 비서가 이 매장을 분석합니다"><b>${esc(r.name)}</b> <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span><div class="who">${esc(r.person || '미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${r.sil ? eok(r.sil) + '원' : '매출 없음'}</div>${k.map(([c, txt]) => `<span class="tag ${c}">${esc(txt)}</span>`).join('')}</div>`).join('') || '<span class="hint">해당 매장이 없습니다.</span>';
   // 상세표
   const q = $('#fSearch').value.trim();
   const list = rows.filter(r => !q || (r.name + r.region + r.gu + r.person).includes(q)).sort((a, b) => { const x = a[sortKey], y = b[sortKey]; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
   const cols = [['name', '매장', 'l'], ['person', '담당', 'l'], ['dept', '조직', 'l'], ['region', '지역', 'l'], ['sil', '매출'], ['days', '영업일'], ['avg', '일평균'], ['chg', '전월 대비'], ['fg', '동원 배송'], ['ratio', '비율'], ['flag', '상태', 'l']];
   $('#tStores').innerHTML = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c || ''}" data-k="${k}">${n}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>` +
     list.map(r => { const k = risks(r, medF, isCur);
-      return `<tr><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
+      return `<tr class="click" data-sid="${esc(r.id)}" tabindex="0" title="누르면 AI 비서가 이 매장을 분석합니다"><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
+  document.querySelectorAll('#tStores tr[data-sid], #riskList [data-sid]').forEach(el => { el.onclick = () => aiStore(el.dataset.sid); el.onkeydown = e => { if (e.key === 'Enter') aiStore(el.dataset.sid); }; });
   $('#tStores').querySelectorAll('th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'flag') return; sortDir = sortKey === k ? -sortDir : (cols.find(c => c[0] === k)[2] ? 1 : -1); sortKey = k; renderDash(); });
 }
 
@@ -1921,6 +1922,152 @@ $('#loginForm').onsubmit = async e => {
   } catch (err) { $('#loginErr').textContent = err.message; }
   finally { $('#lgBtn').disabled = false; }
 };
+/* ================= AI 비서: 매장 분석 · 묻지 않은 질문 찾기 =================
+   화면이 이미 가진 숫자(내 권한 안)만 모아 서버 함수 portal-ai 로 보냅니다. 점주 소통은 요청·후속조치만 보내고 원문은 보내지 않습니다. */
+const AI = {status: null, scan: null, scanKey: '', probe: {}, sid: null, view: 'home'};
+const aiMonth = () => ($('#fMonth') && $('#fMonth').value) || DATA.cur;
+const r4 = v => v == null || !isFinite(v) ? null : +v.toFixed(4);
+function aiEnsure(){
+  if ($('#aiPanel')) return;
+  document.body.insertAdjacentHTML('beforeend', `<button type="button" id="aiFab" class="ai-fab hidden" aria-controls="aiPanel" aria-expanded="false"><span class="ai-dot" aria-hidden="true"></span>AI 비서</button>
+<aside id="aiPanel" class="ai-panel" aria-label="AI 비서" aria-hidden="true">
+  <div class="ai-h"><button type="button" class="ghost ai-back hidden" id="aiBack" aria-label="처음으로">←</button><div><b>AI 비서</b><div class="hint" id="aiSub">매장이 왜 잘되는지, 왜 나빠지는지 숫자로 따져 봅니다</div></div><button type="button" class="ghost ai-x" id="aiClose" aria-label="닫기">✕</button></div>
+  <div class="ai-pick"><input type="search" id="aiFind" list="aiStores" placeholder="매장 이름으로 찾기" autocomplete="off"><datalist id="aiStores"></datalist></div>
+  <div class="ai-body" id="aiBody" aria-live="polite"></div>
+</aside>`);
+  $('#aiFab').onclick = () => aiOpen();
+  $('#aiClose').onclick = aiClose;
+  $('#aiBack').onclick = () => { AI.sid = null; aiHome(); };
+  $('#aiFind').onchange = () => { const v = $('#aiFind').value.trim(), s = DATA && DATA.stores.find(x => x.name === v); if (s) { $('#aiFind').value = ''; aiStore(s.id); } };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#aiPanel').classList.contains('open') && !document.querySelector('dialog[open]')) aiClose(); });
+}
+function aiInit(){
+  aiEnsure();
+  if (!DATA) return;
+  $('#aiFab').classList.remove('hidden');
+  $('#aiStores').innerHTML = DATA.stores.filter(s => s.status !== '폐점').map(s => `<option value="${esc(s.name)}">`).join('');
+}
+function aiShow(){
+  const p = $('#aiPanel'); if (p.classList.contains('open')) return;
+  p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); $('#aiFab').setAttribute('aria-expanded', 'true');
+  setTimeout(() => $('#aiClose').focus(), 50);
+}
+function aiOpen(){ aiShow(); if (AI.sid) aiStore(AI.sid); else aiHome(); }
+function aiClose(){ const p = $('#aiPanel'); p.classList.remove('open'); p.setAttribute('aria-hidden', 'true'); $('#aiFab').setAttribute('aria-expanded', 'false'); $('#aiFab').focus(); }
+async function aiStatus(){
+  if (AI.status) return AI.status;
+  try { AI.status = await callFn('portal-ai', {action: 'status'}); } catch (e) { AI.status = {ai: false, err: e.message}; }
+  return AI.status;
+}
+const aiWait = t => `<div class="ai-wait" role="status"><span class="ai-spin" aria-hidden="true"></span><div><b>${esc(t)}</b><div class="hint">보통 20~40초 걸립니다. 창을 닫아도 계속됩니다.</div></div></div>`;
+const aiErr = (m, retry) => `<div class="ai-err"><b>분석하지 못했습니다</b><div>${esc(m)}</div>${retry ? `<button type="button" class="ghost" data-retry>다시 시도</button>` : ''}</div>`;
+function aiOff(st){
+  const admin = can('users');
+  return `<div class="ai-err"><b>AI가 아직 연결되지 않았습니다</b><div>${st.err ? esc(st.err) : 'AI 키가 등록되지 않았습니다.'}</div>${admin ? '<div class="hint" style="margin-top:6px">슈퍼베이스 → Edge Functions에 <b>portal-ai</b> 함수를 올리고, Secrets에 <b>ANTHROPIC_API_KEY</b>를 넣으면 켜집니다.</div>' : '<div class="hint" style="margin-top:6px">본부장·관리자에게 AI 연결을 요청하세요.</div>'}</div>`;
+}
+/* ---- 자료 모으기 ---- */
+function aiScanFacts(){
+  const month = aiMonth(), isCur = month === DATA.cur, all = storeRows(month), i = DATA.months.indexOf(month), m3 = DATA.months[i - 3];
+  const medF = median(all.filter(r => r.type === '가맹' && r.sil && r.fg).map(r => r.ratio));
+  const rows = filtered(all).filter(r => r.status === '운영');
+  return {month, partial: isCur ? `1~${DATA.curDay}일 진행 중` : null,
+    filter: {type: $('#fType').value || '전체', team: $('#fDept').selectedOptions[0] ? $('#fDept').selectedOptions[0].textContent : '전체', person: $('#fPerson').selectedOptions[0] ? $('#fPerson').selectedOptions[0].textContent : '전체'},
+    medianFranchiseRatio: r4(medF),
+    stores: rows.map(r => { const b = m3 && r.s.sales[m3]; const a3 = b && b[3] ? b[1] / b[3] : null;
+      return {id: r.id, name: r.name, type: r.type, team: r.dept || '미배정', person: r.person || '', sales: r.sil, perDay: r.avg ? Math.round(r.avg) : null,
+        chgVsPrevMonth: r4(r.chg), chgVs3MonthsAgo: r.avg && a3 ? r4(r.avg / a3 - 1) : null, dongwonRatio: r4(r.ratio), flags: risks(r, medF, isCur).map(k => k[1])}; })};
+}
+async function aiStoreFacts(id){
+  const s = DATA.stores.find(x => x.id === id), month = aiMonth(), isCur = month === DATA.cur, all = storeRows(month), r = all.find(x => x.id === id);
+  const peers = all.filter(x => x.type === s.type && x.status === '운영' && x.avg);
+  const medF = median(all.filter(x => x.type === '가맹' && x.sil && x.fg).map(x => x.ratio));
+  const [q, c] = await Promise.all([
+    SBC.from('portal_qsc').select('month, status, score, grade, critical_fail').eq('store_id', id).order('month', {ascending: false}).limit(6).then(x => x.data || [], () => []),
+    can('comms.view') ? SBC.from('portal_comms').select('date, kind, title, requests, followup, status, due').eq('store_id', id).order('date', {ascending: false}).limit(15).then(x => x.data || [], () => []) : Promise.resolve([])]);
+  return {store: {id, name: s.name, type: s.type, region: s.region, gu: s.gu, status: s.status, person: r.person || '미배정', team: r.dept || '미배정', excelFlag: s.risk || null},
+    month, cur: DATA.cur, curDay: DATA.curDay,
+    monthly: DATA.months.map(m => { const a = s.sales[m] || [0, 0, 0, 0], fg = s.fg[m] || 0;
+      return {month: m, partial: m === DATA.cur ? `1~${DATA.curDay}일` : undefined, sales: a[1], days: a[3], perDay: a[3] ? Math.round(a[1] / a[3]) : null, dongwon: fg, dongwonRatio: a[2] ? r4(fg / a[2]) : null}; }),
+    peer: {type: s.type, stores: peers.length, medianPerDay: Math.round(median(peers.map(x => x.avg)) || 0), rankByPerDay: r.avg ? peers.filter(x => x.avg > r.avg).length + 1 : null,
+      medianDongwonRatio: r4(median(peers.filter(x => x.fg && x.ratio != null).map(x => x.ratio)))},
+    flags: risks(r, medF, isCur).map(k => k[1]),
+    qsc: q.filter(x => x.status !== 'draft'),
+    comms: c.map(x => ({date: x.date, kind: x.kind, title: x.title, requests: x.requests, followup: x.followup, status: x.status, due: x.due}))};
+}
+/* ---- 첫 화면: 오늘 살펴볼 매장 ---- */
+async function aiHome(){
+  AI.view = 'home'; $('#aiBack').classList.add('hidden');
+  const b = $('#aiBody'), key = [aiMonth(), $('#fType').value, $('#fDept').value, $('#fPerson').value].join('|');
+  const intro = `<p class="desc">내가 묻지 않았더라도 지금 봐야 할 매장과 질문을 AI가 먼저 찾아 줍니다. 대시보드 위 필터(월·구분·조직·담당자) 범위 안에서 봅니다. 매장별 상세 표의 행을 누르거나 위에서 매장을 찾아도 됩니다.</p>`;
+  if (AI.scan && AI.scanKey === key) return aiScanView();
+  b.innerHTML = intro + `<button type="button" id="aiScanGo" class="ai-go">오늘 살펴볼 매장 찾기</button>`;
+  $('#aiScanGo').onclick = async () => {
+    const st = await aiStatus(); if (!st.ai) { b.innerHTML = intro + aiOff(st); return; }
+    b.innerHTML = aiWait('전체 매장 숫자를 살펴보는 중');
+    try { AI.scan = await callFn('portal-ai', {action: 'scan', facts: aiScanFacts()}); AI.scanKey = key; if (AI.view === 'home') aiScanView(); }
+    catch (e) { if (AI.view !== 'home') return; b.innerHTML = aiErr(e.message, true); b.querySelector('[data-retry]').onclick = aiHome; }
+  };
+}
+function aiScanView(){
+  const S = AI.scan, T = {bad: ['crit', '나빠짐'], watch: ['warn', '지켜볼 곳'], good: ['ok', '잘됨']};
+  $('#aiBody').innerHTML = `<div class="ai-head"><p>${esc(S.headline)}</p><span class="hint">${esc(aiMonth())} · ${esc(S.model || '')}</span></div>
+    <div class="ai-picks">${(S.picks || []).map((p, i) => { const s = DATA.stores.find(x => x.id === p.store_id) || DATA.stores.find(x => x.name === p.store_name); const t = T[p.tone] || T.watch;
+      return `<div class="ai-pickc"><div class="ai-pt"><b>${esc(s ? s.name : p.store_name)}</b><span class="tag ${t[0]}">${t[1]}</span></div><div class="ai-why">${esc(p.reason)}</div>
+        ${s ? `<button type="button" class="ai-q" data-i="${i}" data-sid="${esc(s.id)}"><span>${esc(p.question)}</span><small>이 질문으로 보고서 받기</small></button><button type="button" class="ghost ai-more" data-sid="${esc(s.id)}">이 매장 진단 보기</button>` : ''}</div>`; }).join('')}</div>
+    <button type="button" class="ghost" id="aiRescan" style="margin-top:12px">다시 찾기</button>`;
+  $('#aiBody').querySelectorAll('.ai-q').forEach(x => x.onclick = () => aiStore(x.dataset.sid, S.picks[+x.dataset.i].question));
+  $('#aiBody').querySelectorAll('.ai-more').forEach(x => x.onclick = () => aiStore(x.dataset.sid));
+  $('#aiRescan').onclick = () => { AI.scan = null; aiHome(); $('#aiScanGo') && $('#aiScanGo').click(); };
+}
+/* ---- 매장 한 곳 ---- */
+function aiSpark(s){
+  const ms = DATA.months, v = ms.map(m => { const a = s.sales[m] || [0, 0, 0, 0]; return a[3] ? a[1] / a[3] : null; }), mx = Math.max(1, ...v.filter(x => x != null));
+  return `<div class="ai-spark" aria-label="월별 일평균 매출">${ms.map((m, i) => `<div><i style="height:${v[i] ? Math.max(4, v[i] / mx * 100) : 0}%" class="${m === aiMonth() ? 'on' : ''}" title="${m} 일평균 ${v[i] ? won(v[i]) + '원' : '없음'}"></i><span>${m.slice(5)}</span></div>`).join('')}</div>`;
+}
+async function aiStore(id, question){
+  aiShow();
+  AI.sid = id; AI.view = 'store:' + id; $('#aiBack').classList.remove('hidden');
+  const s = DATA.stores.find(x => x.id === id); if (!s) return;
+  const r = storeRows(aiMonth()).find(x => x.id === id), b = $('#aiBody');
+  b.innerHTML = `<div class="ai-store"><div class="ai-pt"><b>${esc(s.name)}</b><span class="tag ${s.type === '직영' ? 'd' : 'f'}">${esc(s.type)}</span></div>
+    <div class="hint">${esc(r.person || '미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${esc(s.region || '')} · ${esc(aiMonth())}</div>
+    <div class="ai-nums"><div><span class="hint">매출</span><b>${r.sil ? eok(r.sil) + '원' : '–'}</b></div><div><span class="hint">일평균</span><b>${r.avg ? eok(r.avg) + '원' : '–'}</b><span>${delta(r.chg)}</span></div><div><span class="hint">동원 비율</span><b>${pct(r.ratio)}</b></div></div>
+    ${aiSpark(s)}</div><div id="aiStoreBody"></div>`;
+  const box = $('#aiStoreBody'), st = await aiStatus();
+  if (!st.ai) { box.innerHTML = aiOff(st); return; }
+  const key = id + '|' + aiMonth();
+  if (!AI.probe[key]) {
+    box.innerHTML = aiWait('이 매장을 진단하는 중');
+    try { const facts = await aiStoreFacts(id); AI.probe[key] = {facts, res: await callFn('portal-ai', {action: 'probe', facts})}; }
+    catch (e) { if (AI.view !== 'store:' + id) return; box.innerHTML = aiErr(e.message, true); box.querySelector('[data-retry]').onclick = () => aiStore(id, question); return; }
+    if (AI.view !== 'store:' + id) return;
+  }
+  const P = AI.probe[key].res, V = {'좋음': 'ok', '보통': '', '주의': 'warn', '위험': 'crit'}, tone = {good: 'up', bad: 'down', neutral: 'hint'};
+  box.innerHTML = `<div class="ai-verdict"><span class="tag ${V[P.verdict] || ''}">${esc(P.verdict)}</span><b>${esc(P.headline)}</b></div><p class="ai-sum">${esc(P.summary)}</p>
+    <ul class="ai-sig">${(P.signals || []).map(x => `<li class="${tone[x.tone] || ''}-s"><b>${esc(x.title)}</b><span>${esc(x.detail)}</span></li>`).join('')}</ul>
+    <h4 class="ai-qh">물어보지 않으셨지만 확인해 볼 질문</h4>
+    <div class="ai-qs">${(P.questions || []).map((x, i) => `<button type="button" class="ai-q" data-i="${i}"><span>${esc(x.q)}</span><small>${esc(x.why)}</small></button>`).join('')}</div>
+    <form class="ai-own" id="aiOwn"><input type="text" id="aiAsk" placeholder="직접 묻기: 예) 9월부터 왜 떨어졌나?" maxlength="300"><button type="submit">묻기</button></form>
+    <div id="aiAns"></div>`;
+  box.querySelectorAll('.ai-qs .ai-q').forEach(x => x.onclick = () => aiAnswer(id, P.questions[+x.dataset.i].q));
+  $('#aiOwn').onsubmit = e => { e.preventDefault(); const q = $('#aiAsk').value.trim(); if (q) aiAnswer(id, q); };
+  if (question) aiAnswer(id, question);
+}
+async function aiAnswer(id, q){
+  const key = id + '|' + aiMonth(), box = $('#aiAns'); if (!box || !AI.probe[key]) return;
+  box.innerHTML = `<div class="ai-asked"><span class="hint">질문</span><b>${esc(q)}</b></div>` + aiWait('보고서를 쓰는 중');
+  box.scrollIntoView({behavior: 'smooth', block: 'start'});
+  try {
+    const r = await callFn('portal-ai', {action: 'answer', facts: AI.probe[key].facts, question: q});
+    if (AI.view !== 'store:' + id) return;
+    const s = DATA.stores.find(x => x.id === id), head = `# ${s.name} — ${q}\n\n`;
+    box.innerHTML = `<div class="ai-asked"><span class="hint">질문</span><b>${esc(q)}</b></div><article class="report ai-rep">${md(r.body)}</article>
+      <p class="hint">${esc(r.model || '')} · ${esc(aiMonth())} 숫자 기준 · AI가 쓴 글이라 틀릴 수 있으니 숫자를 확인하세요${r.truncated ? ' · 글이 길어 끝이 잘렸습니다' : ''}</p>
+      <div class="ai-act"><button type="button" class="ghost" id="aiCopy">복사</button></div>`;
+    $('#aiCopy').onclick = () => navigator.clipboard.writeText(head + r.body).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다'));
+  } catch (e) { if (AI.view !== 'store:' + id) return; box.innerHTML = aiErr(e.message, true); box.querySelector('[data-retry]').onclick = () => aiAnswer(id, q); }
+}
+
 async function enter(){
   const {data: {user}} = await SBC.auth.getUser();
   const {data: prof} = await SBC.from('portal_profiles').select('*').eq('user_id', user.id).maybeSingle();
@@ -1937,6 +2084,7 @@ async function enter(){
   const goHash = () => { const h = location.hash.slice(1), b = document.querySelector(`#tabs [data-tab="${h}"]`); if (b && !b.classList.contains('hidden') && h !== tab) b.click(); };
   window.addEventListener('hashchange', goHash); goHash();
   await loadData().catch(e => { booting = false; toast('데이터를 불러오지 못했습니다: ' + e.message); renderAll(); });
+  aiInit();
   $('#kpis').removeAttribute('aria-busy');
   refreshStatus();
   // 다른 사람이 바꾼 내용을 1분마다 받아 온다 (입력 중이거나 저장 대기 중이면 건너뜀)

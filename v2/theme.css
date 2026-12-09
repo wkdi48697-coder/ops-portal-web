@@ -218,3 +218,16 @@ dialog[open]{animation:dlgIn .24s var(--ease-out)}
   .rail,.topbar{display:none!important}
   .page{padding:0}main{padding:0}
 }
+
+/* ---------- AI 비서 (v2) ---------- */
+.ai-fab{background:var(--tone-dark);color:var(--tone-dark-ink)}
+.ai-panel{border-radius:28px 0 0 28px;background:var(--card)}
+.ai-q,.ai-wait,.ai-sig li{background:var(--tone-gray)}
+.ai-store{background:var(--tone-dark);color:var(--tone-dark-ink);border:0;border-radius:20px}
+.ai-store .hint,.ai-store .ai-spark span{color:var(--tone-dark-ink2)}
+.ai-store .ai-spark i{background:color-mix(in srgb,var(--tone-dark-ink) 22%,transparent)}
+.ai-store .ai-spark i.on{background:var(--tone-dark-ink)}
+.ai-store .tag{border-color:color-mix(in srgb,var(--tone-dark-ink) 30%,transparent);color:var(--tone-dark-ink);background:transparent}
+.ai-store .up{background:color-mix(in srgb,var(--good) 22%,transparent);color:color-mix(in srgb,var(--good) 70%,var(--tone-dark-ink))}
+.ai-store .down{background:color-mix(in srgb,var(--crit) 22%,transparent);color:color-mix(in srgb,var(--crit) 70%,var(--tone-dark-ink))}
+@media(max-width:960px){.ai-fab{bottom:78px}}
