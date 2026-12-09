@@ -175,7 +175,7 @@
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   /* 숫자판: 자릿수마다 위로 굴러 올라가기 (모션 29 숫자 롤링) */
   function roll(el, delay){
-    const txt = el.textContent.trim(); if (!/\d/.test(txt)) return;
+    const txt = el.querySelector('.rw') && el.dataset.final ? el.dataset.final : el.textContent.trim(); if (!/\d/.test(txt)) return;
     el.dataset.final = txt;
     const ch = [...txt], nd = ch.filter(c => /\d/.test(c)).length;
     const cell = 'display:inline-block;height:1em;line-height:1em;vertical-align:top', blk = 'display:block;height:1em;line-height:1em';
@@ -193,7 +193,8 @@
     const p = Math.max(0, Math.min(100, +m[1])) / 100, cx = 140, cy = 140, r = 104, L = Math.PI * r;
     const arc = svg.querySelectorAll('path')[1], knob = svg.querySelector('.gk'), num = svg.querySelector('.gnum'), ticks = [...svg.querySelectorAll('line')];
     if (!arc || !knob || !num) return;
-    const final = num.textContent, target = parseFloat(final) || 0, on = ticks.map(t => +t.getAttribute('stroke-opacity') > .5);
+    if (!num.dataset.final) num.dataset.final = num.textContent;
+    const final = num.dataset.final, target = parseFloat(final) || 0, on = ticks.map(t => +t.getAttribute('stroke-opacity') > .5);
     const dur = 1500; let t0 = null;
     const draw = q => {
       arc.setAttribute('stroke-dasharray', `${(L * q).toFixed(1)} ${L.toFixed(1)}`);
@@ -242,7 +243,7 @@
     });
     // 숫자판 숫자: 자릿수 굴리기 / 나머지 숫자: 올라가기
     root.querySelectorAll('.kpi .val').forEach((el, i) => { if (once(el)) roll(el, i * 70); });
-    root.querySelectorAll('.cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, .it .pts, #tab-dash .tbl tbody tr:nth-child(-n+40) td').forEach((el, i) => {
+    root.querySelectorAll('.cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, .it .pts, #tab-dash .tbl tbody tr:nth-child(-n+40) td, #tab-why .tbl tbody tr:nth-child(-n+40) td, #tab-risk .tbl tbody tr:nth-child(-n+40) td').forEach((el, i) => {
       if (!once(el)) return;
       const tn = [...el.childNodes].find(n => n.nodeType === 3 && NUM.test(n.nodeValue));
       if (tn && !(el.tagName === 'text' && !/^\s*-?\d+(\.\d+)?\s*$/.test(tn.nodeValue))) countText(tn, Math.min(i, 40) * 12);
@@ -288,6 +289,40 @@
     prog.style.transform = `scaleX(${h > 0 ? Math.min(1, scrollY / h) : 0})`;
     if (top) top.classList.toggle('lab-scrolled', scrollY > 8);
   }); }, {passive: true});
+
+  /* ---------- [테스트 판] 마우스를 올리거나 누르면 다시 움직이기 ---------- */
+  if (window.PORTAL_LAB) {
+    const lastRun = new WeakMap();
+    const again = (els, fn) => els.forEach((el, i) => { el.getAnimations().forEach(a => a.cancel()); fn(el, i); });
+    function replay(card){
+      if (reduce.matches || Date.now() < hushUntil) return;
+      const t = Date.now(); if (t - (lastRun.get(card) || 0) < 1600) return; lastRun.set(card, t);
+      const q = s => [...card.querySelectorAll(s)];
+      (card.matches('.kpi') ? [card.querySelector('.val')] : q('.kpi .val')).filter(Boolean).forEach((el, i) => roll(el, i * 60));
+      q('.cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, .it .pts').forEach((el, i) => {
+        const tn = [...el.childNodes].find(n => n.nodeType === 3 && NUM.test(n.nodeValue)); if (!tn) return;
+        if (el.dataset.final) tn.nodeValue = el.dataset.final;
+        if (!(el.tagName === 'text' && !/^\s*-?\d+(\.\d+)?\s*$/.test(tn.nodeValue))) countText(tn, Math.min(i, 12) * 30);
+      });
+      again(q('.mini i, .bullet i, .bar2 i, .tbl tbody tr:nth-child(-n+30) .bar, .rk-bars i'), (el, i) => el.tagName === 'I' && el.closest('.rk-bars') ? el.animate([{transform: 'scaleY(0)'}, {transform: 'scaleY(1)'}], {duration: 800, delay: i * 50, easing: EASE, fill: 'backwards'}) : grow(el, Math.min(i, 30) * 20));
+      again(q('.kviz .kb'), (el, i) => el.animate([{transform: 'scaleY(0)'}, {transform: 'scaleY(1.08)', offset: .75}, {transform: 'scaleY(1)'}], {duration: 800, delay: i * 70, easing: EASE, fill: 'backwards'}));
+      again(q('svg circle[stroke-dasharray]'), (c, i) => fill(c, Math.min(i, 12) * 50));
+      q('.up, .down, .gr').slice(0, 20).forEach((el, i) => pop(el, i * 25));
+      q('#dashGauge svg.gauge').forEach(gauge);
+      q('canvas').forEach(cv => { const ch = window.Chart && Chart.getChart(cv); if (!ch) return;
+        ch.config.options.animation = {duration: 1000, easing: 'easeOutBack', delay: c => c.type === 'data' && c.mode === 'default' ? c.dataIndex * 60 + c.datasetIndex * 30 : 0};
+        ch.reset(); ch.update(); });
+      q('.ct, .rk-w, .rk-todo li').slice(0, 40).forEach((el, i) => el.animate([{opacity: 0, transform: 'translateY(8px) scale(.96)'}, {opacity: 1, transform: 'none'}], {duration: 420, delay: i * 18, easing: EASE, fill: 'backwards'}));
+    }
+    const SEL = '.kpi, .card, .dn, .gauge-card';
+    const main = $('main');
+    main.addEventListener('mouseover', e => {
+      const c = e.target.closest(SEL); if (!c || !main.contains(c) || (e.relatedTarget && c.contains(e.relatedTarget))) return;
+      const inner = c.matches('.card') && e.target.closest('.kpi, .dn'); if (inner && inner !== c) return;   // 판 안의 작은 판은 그것만
+      replay(c);
+    });
+    main.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('button, a, input, select, textarea, tr[data-sid], .ct, .cl')) return; const c = e.target.closest(SEL); if (c) replay(c); });
+  }
 
   /* ---------- 화면이 다시 그려질 때 ---------- */
   let queued = false;

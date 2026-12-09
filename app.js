@@ -13,6 +13,7 @@ const median = a => { const s = a.filter(x => x != null && isFinite(x)).sort((x,
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); }
 /* ================= 슈퍼베이스 연결 · 로그인한 사람 ================= */
 let SBC = null, CFG = null, ME = null;   // ME = {user_id, login, name, role, person, dept, special, perms:Set}
+const LAB = !!window.PORTAL_LAB;   // 테스트 판(/lab/)에서만 켜지는 새 기능: 수치 근거 화면, 업무 캘린더, 업무 기한 감점
 const ROLE_NAME = {admin: '관리자', head: '본부장', ceo: '대표', lead: '팀장', staff: '팀원', system: '수집 PC'};
 // 직급별 권한 (실제 막는 것은 슈퍼베이스의 권한 검사 함수·RLS. 화면은 같은 규칙으로 버튼을 숨긴다)
 const PERMS = {
@@ -165,6 +166,8 @@ function renderAll(){
   if (tab === 'report') renderReports();
   if (tab === 'settings') renderSettings();
   if (tab === 'data') renderData();
+  if (tab === 'why' && LAB) renderWhy();
+  if (tab === 'risk' && LAB) renderRisk();
 }
 
 /* ================= 끌어 놓기 도우미 ================= */
@@ -518,16 +521,21 @@ function renderDash(){
   const riskRows = rows.map(r => ({r, k: risks(r, medF, isCur)})).filter(x => x.k.length);
   const dk = (ORG.depts.find(d => d.id === $('#fDept').value) || {}).kind;
   const t = $('#fType').value || (['직영', '가맹'].includes(dk) ? dk : '');
-  const card =(lab, val, sub) => `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  const card =(lab, val, sub, k) => LAB ? `<div class="kpi click" data-why="${k}" tabindex="0" role="button" title="누르면 이 숫자를 어떻게 냈는지 봅니다"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${sub}</div><span class="why-go" aria-hidden="true">근거 보기 →</span></div>`
+    : `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const per = isCur ? `${month} 1~${DATA.curDay}일` : month;
   $('#kpis').innerHTML = [
-    card(`매출 (실매출, ${per})`, eok(sum(op, 'sil')) + '원', `직영 ${eok(sum(D, 'sil'))} · 가맹 ${eok(sum(F, 'sil'))} · ${op.length}곳`),
-    card('점포당 일평균 매출', eok(avg(op)) + '원', `전월 대비 ${delta(chgOf(op))}`),
-    card('동원 배송 (VAT 별도)', eok(sum(op, 'fg')) + '원', `직영 ${eok(sum(D, 'fg'))} · 가맹 ${eok(sum(F, 'fg'))}`),
-    t !== '가맹' ? card('직영 식재료율 (동원 기준)', pct(sum(D, 'fg') / sum(D, 'ga')), '동원 배송 ÷ 매출 가액(VAT 제외)') : '',
-    t !== '직영' ? card('가맹 사입 비율 (동원 기준)', pct(sum(F, 'fg') / sum(F, 'ga')), `가맹 매장 중앙값 ${pct(medF)}`) : '',
-    card('주의 매장', riskRows.length + '곳', '아래 목록 참고'),
+    card(`매출 (실매출, ${per})`, eok(sum(op, 'sil')) + '원', `직영 ${eok(sum(D, 'sil'))} · 가맹 ${eok(sum(F, 'sil'))} · ${op.length}곳`, 'sales'),
+    card('점포당 일평균 매출', eok(avg(op)) + '원', `전월 대비 ${delta(chgOf(op))}`, 'avg'),
+    card('동원 배송 (VAT 별도)', eok(sum(op, 'fg')) + '원', `직영 ${eok(sum(D, 'fg'))} · 가맹 ${eok(sum(F, 'fg'))}`, 'fg'),
+    t !== '가맹' ? card('직영 식재료율 (동원 기준)', pct(sum(D, 'fg') / sum(D, 'ga')), '동원 배송 ÷ 매출 가액(VAT 제외)', 'food') : '',
+    t !== '직영' ? card('가맹 사입 비율 (동원 기준)', pct(sum(F, 'fg') / sum(F, 'ga')), `가맹 매장 중앙값 ${pct(medF)}`, 'purchase') : '',
+    card('주의 매장', riskRows.length + '곳', '아래 목록 참고', 'risk'),
   ].join('');
+  if (LAB) {
+    $('#kpis').querySelectorAll('[data-why]').forEach(e => { e.onclick = () => openWhy(e.dataset.why); e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); openWhy(e.dataset.why); } }; });
+    calEnsure(); renderCal();
+  }
   // 추이
   const ms = DATA.months;
   const tot = (type, m) => filtered(storeRows(m)).filter(r => r.type === type).reduce((a, r) => a + r.sil, 0);
@@ -566,6 +574,8 @@ function renderDash(){
     list.map(r => { const k = risks(r, medF, isCur);
       return `<tr class="click" data-sid="${esc(r.id)}" tabindex="0" title="누르면 AI 비서가 이 매장을 분석합니다"><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
   document.querySelectorAll('#tStores tr[data-sid], #riskList [data-sid]').forEach(el => { el.onclick = () => aiStore(el.dataset.sid); el.onkeydown = e => { if (e.key === 'Enter') aiStore(el.dataset.sid); }; });
+  if (LAB) { const ids = [...document.querySelectorAll('#riskList [data-sid]')].map(x => x.dataset.sid);
+    document.querySelectorAll('#riskList [data-sid]').forEach(el => { el.title = '누르면 이 매장 주의 보고서를 엽니다'; el.onclick = () => openRisk(el.dataset.sid, ids); el.onkeydown = e => { if (e.key === 'Enter') openRisk(el.dataset.sid, ids); }; }); }
   $('#tStores').querySelectorAll('th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'flag') return; sortDir = sortKey === k ? -sortDir : (cols.find(c => c[0] === k)[2] ? 1 : -1); sortKey = k; renderDash(); });
 }
 
@@ -768,8 +778,10 @@ function scoreTeam(d, month){
   });
   const unscored = d.kind !== '지원' && !S.n;
   const got = items.filter(x => x.fin != null), max = got.reduce((a, x) => a + x.pts, 0);
-  const total = !unscored && max ? got.reduce((a, x) => a + x.fin, 0) / max * 100 : null;
-  return {S, items, total, unscored, missing: items.length - got.length, box};
+  const raw = !unscored && max ? got.reduce((a, x) => a + x.fin, 0) / max * 100 : null;
+  const pen = LAB ? taskPenalty(d, month) : null;
+  const total = raw != null && pen && pen.pts ? Math.max(0, raw - pen.pts) : raw;
+  return {S, items, total, raw, pen, unscored, missing: items.length - got.length, box};
 }
 function ring(score, size = 96){
   const r = size / 2 - 8, C = 2 * Math.PI * r, on = score == null ? 0 : Math.max(0, Math.min(100, score)) / 100;
@@ -821,6 +833,7 @@ function renderEvTeam(){
         <div class="pts">${x.auto == null ? '<small>–</small>' : x.auto} <small>/ ${x.pts}</small></div>
         <input type="number" min="0" max="${x.pts}" step="0.5" value="${x.saved ? x.fin : ''}" placeholder="${x.auto ?? '–'}" class="${x.saved ? 'edited' : ''}" aria-label="${esc(x.item)} 확정 점수 (배점 ${x.pts})" data-k="${esc(x.id)}" ${locked && !can('score.edit') || locked || !scoreEditable(x) ? 'disabled' : ''}></div>`; }).join('') +
     (d.kpi.length ? '' : '<p class="hint" style="padding:10px">KPI 항목이 없습니다. ‘조직·R&R 편집’에서 항목을 넣으면 여기서 점수를 매길 수 있습니다.</p>');
+  if (LAB && T.pen && T.pen.list.length) $('#evItems').insertAdjacentHTML('beforeend', penRow(T));
   $('#evItems').querySelectorAll('input').forEach(i => i.onchange = () => {
     const v = i.value === '' ? null : Math.max(0, Math.min(+i.max, Math.round(+i.value * 2) / 2));
     mutate(() => { const b = scoreBox(m, d.id); if (v == null) delete b.v[i.dataset.k]; else b.v[i.dataset.k] = v; });
@@ -901,9 +914,10 @@ function renderTasks(){
 }
 $('#tkDept').onchange = renderTasks; $('#tkLateOnly').onchange = renderTasks;
 $('#tkNew').onclick = () => { if (can('task.create')) editTask(null); };
-function editTask(t){
+function editTask(t, preset){
   const isNew = !t;
-  t = t || {id: '', title: '', dept: $('#tkDept').value || (ORG.depts[0] || {}).id, who: '', kpi: '', metric: 'none', target: null, stores: [], due: '', pri: 'm', lane: '지시', note: ''};
+  t = t || {id: '', title: '', dept: (preset && preset.dept) || $('#tkDept').value || (ORG.depts[0] || {}).id, who: '', kpi: '', metric: 'none', target: null, stores: [], due: (preset && preset.due) || '', pri: 'm', lane: '지시', note: ''};
+  if (isNew && preset) ['title', 'stores', 'note', 'pri'].forEach(x => { if (preset[x]) t[x] = preset[x]; });
   const f = $('#dlgForm');
   const deptOpts = (can('org.edit') ? ORG.depts : ORG.depts.filter(d => d.id === ME.dept)).map(d => `<option value="${esc(d.id)}"${d.id === t.dept ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
   f.innerHTML = `<h3>${isNew ? '업무 지시' : '업무 보기·수정'}</h3>
@@ -916,6 +930,8 @@ function editTask(t){
     <div class="grid2" style="gap:10px"><div><label for="tdu">기한</label><input id="tdu" type="date" value="${esc(t.due)}"></div>
       <div><label for="tp">중요도</label><select id="tp"><option value="h"${t.pri === 'h' ? ' selected' : ''}>긴급</option><option value="m"${t.pri === 'm' ? ' selected' : ''}>보통</option><option value="l"${t.pri === 'l' ? ' selected' : ''}>낮음</option></select></div></div>
     <label for="tn">지시 내용·보고 메모</label><textarea id="tn" rows="3" style="width:100%">${esc(t.note)}</textarea>
+    ${LAB && !isNew ? (() => { const st = taskState(t); return `<div class="desc tk-state s-${st.k}" style="margin-top:8px">상태: <b>${TASK_ST[st.k]}</b>${st.done ? ` · 완료 보고 ${esc(st.done)}` : ''}${t.noPen ? ' · 감점 제외' : (st.k === 'late' || st.k === 'lateDone') && t.due ? ` · ${esc(t.due.slice(0, 7))} 팀 평가 −${TASK_PEN[t.pri] || 2}점` : ''}</div>`; })() : ''}
+    ${LAB && can('task.confirm') ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:500"><input type="checkbox" id="tnp"${t.noPen ? ' checked' : ''} style="width:auto;min-height:0"> 기한을 넘겨도 KPI 감점에서 빼기 (본부장 판단)</label>` : ''}
     ${!isNew && t.log && t.log.length ? `<div class="desc" style="margin-top:8px">기록: ${t.log.slice(-4).map(l => esc(l[0].slice(5, 16) + ' ' + l[1])).join(' · ')}</div>` : ''}
     <div class="btns">${isNew ? '<span></span>' : '<button type="button" class="danger" id="tdel">삭제</button>'}<div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">${isNew ? '지시하기' : '저장'}</button></div></div>`;
   const fill = () => {
@@ -933,6 +949,7 @@ function editTask(t){
     const title = $('#tt').value.trim(); if (!title) { e.preventDefault(); $('#tt').focus(); return; }
     const v = {title, dept: $('#td').value, who: $('#tw').value, kpi: $('#tk').value, metric: $('#tm').value, target: $('#tg').value === '' ? null : +$('#tg').value,
       stores: [...$('#ts').selectedOptions].map(o => o.value), due: $('#tdu').value, pri: $('#tp').value, note: $('#tn').value.trim()};
+    if ($('#tnp')) v.noPen = $('#tnp').checked;
     mutate(() => {
       if (isNew) { const n = {id: uid('t'), lane: '지시', created: new Date().toLocaleString('sv'), log: [[new Date().toLocaleString('sv'), '지시']], ...v}; n.base = metricNow(n); ORG.tasks.push(n); }
       else { const o = ORG.tasks.find(x => x.id === t.id); const rebase = o.metric !== v.metric || String(o.stores) !== String(v.stores); Object.assign(o, v); if (rebase) o.base = metricNow(o); }
@@ -2187,6 +2204,299 @@ async function aiAnswer(id, q){
       <div class="ai-act"><button type="button" class="ghost" id="aiCopy">복사</button></div>`;
     $('#aiCopy').onclick = () => navigator.clipboard.writeText(head + r.body).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다'));
   } catch (e) { if (AI.view !== 'store:' + id) return; box.innerHTML = aiErr(e.message, true); box.querySelector('[data-retry]').onclick = () => aiAnswer(id, q); }
+}
+
+/* ================= [테스트 판] 업무 기한 · 캘린더 · 수치 근거 =================
+   업무 지시(ORG.tasks)를 그대로 씁니다. 새 표는 없습니다.
+   완료 = ‘완료 보고’(또는 ‘총괄 확인’)로 옮긴 날 (업무 기록 log 에서 읽음). */
+const TASK_PEN = {h: 3, m: 2, l: 1}, TASK_PEN_MAX = 10;
+const TASK_ST = {open: '진행 중', done: '기한 내 완료', lateDone: '늦게 완료', late: '기한 지남'};
+function taskDoneAt(t){
+  if (!['보고', '확인'].includes(t.lane)) return null;
+  let at = null;
+  (t.log || []).forEach(([w, x]) => { if (/완료 보고|총괄 확인/.test(x)) { if (!at) at = String(w).slice(0, 10); } else if (/진행 중|총괄 지시/.test(x)) at = null; });
+  return at || t.doneAt || t.due || today();   // 기록이 없는 옛 업무는 기한 내 완료로 봄
+}
+function taskState(t){
+  const done = taskDoneAt(t);
+  if (done) return {k: t.due && done > t.due ? 'lateDone' : 'done', done};
+  return {k: t.due && t.due < today() ? 'late' : 'open'};
+}
+// 그 달에 마감인 업무 중 늦은 것 → 팀 평가 감점 (긴급 3 · 보통 2 · 낮음 1, 팀당 최대 10점)
+function taskPenalty(d, month){
+  const mine = ORG.tasks.filter(t => t.dept === d.id && t.due && t.due.slice(0, 7) === month);
+  const list = mine.filter(t => !t.noPen).map(t => ({t, s: taskState(t)})).filter(x => x.s.k === 'late' || x.s.k === 'lateDone');
+  const raw = list.reduce((a, x) => a + (TASK_PEN[x.t.pri] || 2), 0);
+  return {list, raw, pts: Math.min(TASK_PEN_MAX, raw), n: mine.length};
+}
+function penRow(T){
+  const P = T.pen;
+  return `<div class="it pen-row"><div class="t"><b>업무 지시 기한 감점</b> <span class="src s-input">자동</span>
+    <div class="m">${P.list.map(x => `${esc(x.t.title)} (${x.t.due.slice(5)} 마감 · ${TASK_ST[x.s.k]}${x.s.done ? ' ' + x.s.done.slice(5) : ''} · −${TASK_PEN[x.t.pri] || 2})`).join(' / ')}${P.raw > P.pts ? ` · 최대 ${TASK_PEN_MAX}점까지만` : ''}</div></div>
+    <div class="m" style="font-size:12px;color:var(--ink3)">평가 점수 ${T.raw == null ? '–' : T.raw.toFixed(1)} → ${T.total == null ? '–' : T.total.toFixed(1)}</div>
+    <div class="pts" style="color:var(--crit);font-weight:700">−${P.pts}</div><span></span></div>`;
+}
+
+/* ---- 업무 캘린더 (대시보드 맨 위) ---- */
+const CAL = {ym: null, team: null};
+const TEAM_COL = ['#2f5bff', '#e5484d', '#f5a700', '#16a34a', '#a855f7', '#0ea5e9', '#f97316', '#64748b'];
+const teamCol = did => { const i = ORG.depts.findIndex(d => d.id === did); return i < 0 ? '#8a8a86' : TEAM_COL[i % TEAM_COL.length]; };
+function calEnsure(){
+  if ($('#calCard')) return;
+  $('#kpis').insertAdjacentHTML('afterend', `<div class="card cal-card" id="calCard">
+    <div class="card-h"><h3>업무 캘린더</h3><div class="cal-nav"><button type="button" class="ghost" id="calPrev" aria-label="이전 달">‹</button><b id="calTitle" aria-live="polite"></b><button type="button" class="ghost" id="calNext" aria-label="다음 달">›</button><button type="button" class="ghost" id="calToday">오늘</button><button type="button" id="calNew" class="hidden">+ 업무 지시</button></div></div>
+    <p class="desc">본부장이 지시한 업무의 마감일입니다. 팀을 고르면 그 팀 일정만 보입니다. 마감일까지 ‘완료 보고’로 옮기지 못하면 그 달 팀 평가에서 감점됩니다.</p>
+    <div class="cal-teams" id="calTeams"></div>
+    <div class="cal-wrap"><div class="cal-grid" id="calGrid"></div><aside class="cal-side" id="calSide"></aside></div></div>`);
+  const shift = n => { const [y, m] = CAL.ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); CAL.ym = d.toLocaleDateString('sv').slice(0, 7); renderCal(n < 0 ? 'r' : 'l'); };
+  $('#calPrev').onclick = () => shift(-1); $('#calNext').onclick = () => shift(1);
+  $('#calToday').onclick = () => { const was = CAL.ym; CAL.ym = today().slice(0, 7); renderCal(CAL.ym < was ? 'r' : CAL.ym > was ? 'l' : ''); };
+  $('#calNew').onclick = () => editTask(null, {dept: CAL.team, due: CAL.ym === today().slice(0, 7) ? today() : CAL.ym + '-01'});
+}
+function renderCal(dir){
+  const card = $('#calCard'); if (!card || !ORG) return;
+  if (!CAL.ym) CAL.ym = today().slice(0, 7);
+  if (CAL.team == null) CAL.team = !can('view.all') && ME.dept ? ME.dept : '';
+  $('#calNew').classList.toggle('hidden', !can('task.create'));
+  const [y, m] = CAL.ym.split('-').map(Number), lead = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate(), td = today();
+  const depts = ORG.depts.filter(d => d.kind !== '지원' || ORG.tasks.some(t => t.dept === d.id));
+  const list = ORG.tasks.filter(t => t.due && (!CAL.team || t.dept === CAL.team));
+  const byDay = {}; list.forEach(t => { if (t.due.slice(0, 7) === CAL.ym) (byDay[t.due] = byDay[t.due] || []).push(t); });
+  const PR = {h: 0, m: 1, l: 2};
+  $('#calTitle').textContent = `${y}년 ${m}월`;
+  $('#calTeams').innerHTML = `<button type="button" class="chip${!CAL.team ? ' on' : ''}" data-t="">전체</button>` + depts.map(d => `<button type="button" class="chip${CAL.team === d.id ? ' on' : ''}" data-t="${esc(d.id)}"><i style="background:${teamCol(d.id)}"></i>${esc(d.name)}</button>`).join('');
+  const chip = t => { const st = taskState(t); return `<button type="button" class="ct s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}" title="${esc(deptName(t.dept))} · ${esc(t.title)} · ${TASK_ST[st.k]}">${st.k === 'late' ? '<b>!</b>' : st.k === 'open' ? '' : '<b>✓</b>'}<span>${esc(t.title)}</span></button>`; };
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<div class="cd out" aria-hidden="true"></div>');
+  for (let dd = 1; dd <= days; dd++) {
+    const ds = `${CAL.ym}-${String(dd).padStart(2, '0')}`, ts = (byDay[ds] || []).sort((a, b) => (PR[a.pri] ?? 1) - (PR[b.pri] ?? 1)), wd = (lead + dd - 1) % 7;
+    cells.push(`<div class="cd${ds === td ? ' today' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${ds < td ? ' past' : ''}${ts.length ? ' has' : ''}" data-d="${ds}" style="--i:${dd}"><span class="cdn">${dd}</span>
+      ${ts.slice(0, 3).map(chip).join('')}${ts.length > 3 ? `<button type="button" class="ct more" data-more="${ds}">+${ts.length - 3}건 더</button>` : ''}</div>`);
+  }
+  while (cells.length % 7) cells.push('<div class="cd out" aria-hidden="true"></div>');
+  const g = $('#calGrid');
+  g.innerHTML = ['일', '월', '화', '수', '목', '금', '토'].map((w, i) => `<div class="wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('') + cells.join('');
+  if (dir) { g.classList.remove('slide-l', 'slide-r'); void g.offsetWidth; g.classList.add('slide-' + dir); }
+  // 옆: 요약 · 기한 지남 · 7일 안 마감
+  const inM = list.filter(t => t.due.slice(0, 7) === CAL.ym), cnt = k => inM.filter(t => taskState(t).k === k).length;
+  const late = list.filter(t => taskState(t).k === 'late').sort((a, b) => a.due.localeCompare(b.due));
+  const wk = new Date(); wk.setDate(wk.getDate() + 7); const wks = wk.toLocaleDateString('sv');
+  const soon = list.filter(t => taskState(t).k === 'open' && t.due >= td && t.due <= wks).sort((a, b) => a.due.localeCompare(b.due));
+  const pen = (CAL.team ? ORG.depts.filter(d => d.id === CAL.team) : depts).reduce((a, d) => a + taskPenalty(d, CAL.ym).pts, 0);
+  const row = t => { const st = taskState(t); return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${esc(t.title)}</b><small>${esc(deptName(t.dept))} · ${esc(personName(t.who) || '담당 미정')}</small></span><em>${esc(t.due.slice(5).replace('-', '/'))}</em></button>`; };
+  $('#calSide').innerHTML = `<div class="cal-sum"><div><small>이 달 마감</small><b>${inM.length}</b></div><div><small>기한 내 완료</small><b>${cnt('done')}</b></div><div><small>늦음·지남</small><b class="bad">${cnt('late') + cnt('lateDone')}</b></div><div><small>KPI 감점</small><b class="bad">${pen ? '−' + pen : '0'}</b></div></div>
+    <h4>기한 지남 <span class="hint">${late.length}건</span></h4><div class="cl-list">${late.slice(0, 6).map(row).join('') || '<p class="hint">없습니다</p>'}</div>
+    <h4>7일 안 마감 <span class="hint">${soon.length}건</span></h4><div class="cl-list">${soon.slice(0, 6).map(row).join('') || '<p class="hint">없습니다</p>'}</div>
+    <p class="hint cal-rule">감점: 긴급 ${TASK_PEN.h}점 · 보통 ${TASK_PEN.m}점 · 낮음 ${TASK_PEN.l}점, 팀당 한 달 최대 ${TASK_PEN_MAX}점. 마감일이 있는 달의 팀 평가에서 빠집니다. 본부장은 업무 창에서 ‘감점에서 빼기’를 켤 수 있습니다.</p>`;
+  card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { CAL.team = b.dataset.t; renderCal(); });
+  card.querySelectorAll('[data-id]').forEach(b => b.onclick = e => { e.stopPropagation(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
+  card.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); calDay(b.dataset.more, byDay[b.dataset.more]); });
+  g.querySelectorAll('.cd[data-d]').forEach(c => c.onclick = () => {
+    if (can('task.create')) editTask(null, {dept: CAL.team, due: c.dataset.d});
+    else if (byDay[c.dataset.d]) calDay(c.dataset.d, byDay[c.dataset.d]);
+  });
+}
+function calDay(ds, ts){
+  const f = $('#dlgForm');
+  f.innerHTML = `<h3>${esc(ds)} 마감 업무</h3><div class="cl-list">${ts.map(t => { const st = taskState(t); return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${esc(t.title)}</b><small>${esc(deptName(t.dept))} · ${esc(personName(t.who) || '담당 미정')} · ${TASK_ST[st.k]}</small></span></button>`; }).join('')}</div>
+    <div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
+  f.onsubmit = null;
+  f.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { $('#dlg').close(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
+  $('#dlg').showModal();
+}
+
+/* ---- 수치 근거 화면: 대시보드 숫자판을 누르면 ---- */
+let WHY = 'sales';
+const WHY_NAME = {sales: '매출', avg: '점포당 일평균 매출', fg: '동원 배송', food: '직영 식재료율', purchase: '가맹 사입 비율', risk: '주의 매장'};
+function openWhy(k){
+  if (!$('#tab-why')) $('main').insertAdjacentHTML('beforeend', '<section id="tab-why" class="tab" aria-label="수치 근거"></section>');
+  WHY = k; tab = 'why';
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-why'));
+  if (location.hash !== '#why') location.hash = 'why';
+  renderAll(); window.scrollTo(0, 0);
+  const pt = $('#pageTitle'); pt.textContent = '수치 근거 · ' + WHY_NAME[k]; pt.dataset.t = ''; document.title = `수치 근거 · ${WHY_NAME[k]} · 운영본부 포털`;
+}
+function renderWhy(){
+  const el = $('#tab-why'); if (!el || !DATA) return;
+  const k = WHY, month = $('#fMonth').value || DATA.cur, isCur = month === DATA.cur, all = storeRows(month), rows = filtered(all), op = rows.filter(r => r.sil);
+  const D = op.filter(r => r.type === '직영'), F = op.filter(r => r.type === '가맹'), per = isCur ? `${month} 1~${DATA.curDay}일` : month;
+  const pm = DATA.months[DATA.months.indexOf(month) - 1];
+  const medF = median(all.filter(r => r.type === '가맹' && r.sil && r.fg).map(r => r.ratio));
+  const avgOf = rs => { const d = sum(rs, 'days'); return d ? sum(rs, 'sil') / d : null; };
+  const chgOf = rs => { const c = rs.filter(r => r.pavg), a = avgOf(c), pd = c.reduce((x, r) => x + ((pm && r.s.sales[pm]) || [0, 0, 0, 0])[3], 0), b = pd ? sum(c, 'psil') / pd : null; return {a, b, n: c.length, chg: a && b ? a / b - 1 : null}; };
+  const ratioOf = rs => { const ga = sum(rs, 'ga'); return ga ? sum(rs, 'fg') / ga : null; };
+  const Tm = (lab, v, c = '') => `<div class="term ${c}"><small>${lab}</small><b>${v}</b></div>`, O = x => `<span class="op" aria-hidden="true">${x}</span>`;
+  const byTeam = rs => { const g = {}; rs.forEach(r => (g[r.did || '-'] = g[r.did || '-'] || []).push(r)); return Object.entries(g).map(([id, x]) => ({id, name: id === '-' ? '미배정' : deptName(id), rs: x})); };
+  const tag = r => `<span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span>`;
+  // 팀 표: cols = [[제목, 값 함수, 막대용 수치 함수?]]
+  const teamTable = (rs, cols, sortBy) => { const gs = byTeam(rs).sort((a, b) => sortBy(b.rs) - sortBy(a.rs)), mx = Math.max(1e-9, ...gs.map(x => Math.abs(sortBy(x.rs)) || 0));
+    return `<table class="tbl"><thead><tr><th class="l">조직</th><th>매장</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${gs.map(x => `<tr><td class="l"><i class="tdot" style="background:${x.id === '-' ? '#8a8a86' : teamCol(x.id)}"></i>${esc(x.name)}</td><td>${x.rs.length}</td>${cols.map((c, i) => `<td>${c[1](x.rs)}${i === 0 ? `<span class="bar" style="width:${Math.round(Math.abs(sortBy(x.rs) || 0) / mx * 70)}px"></span>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>`; };
+  const storeTable = (list, cols) => `<table class="tbl"><thead><tr><th class="l">매장</th><th class="l">담당</th>${cols.map(c => `<th${c[2] ? ' class="l"' : ''}>${c[0]}</th>`).join('')}</tr></thead><tbody>${list.map(r => `<tr class="click" data-sid="${esc(r.id)}" tabindex="0" title="누르면 AI 비서가 이 매장을 분석합니다"><td class="l">${esc(r.name)} ${tag(r)}</td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td>${cols.map(c => `<td${c[2] ? ' class="l"' : ''}>${c[1](r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 2}" class="hint">해당 매장이 없습니다</td></tr>`}</tbody></table>`;
+  let val, sub, f, f2 = '', teams, stores, stTitle, note, use = '';
+  if (k === 'sales') {
+    val = eok(sum(op, 'sil')) + '원'; sub = `${per} · 매출이 있는 매장 ${op.length}곳`;
+    f = Tm('직영 매출', eok(sum(D, 'sil'))) + O('+') + Tm('가맹 매출', eok(sum(F, 'sil'))) + O('=') + Tm('실매출 합계', eok(sum(op, 'sil')) + '원', 'res');
+    const tot = sum(op, 'sil') || 1;
+    teams = teamTable(op, [['매출', rs => eok(sum(rs, 'sil'))], ['비중', rs => pct(sum(rs, 'sil') / tot)]], rs => sum(rs, 'sil'));
+    stTitle = '매출이 큰 매장 15곳'; stores = storeTable(op.slice().sort((a, b) => b.sil - a.sil).slice(0, 15), [['매출', r => eok(r.sil)], ['영업일', r => r.days], ['비중', r => pct(r.sil / tot)]]);
+    note = 'OKPOS 월별종합의 실매출(VAT 포함)을 매장마다 더했습니다. 매출이 0인 매장은 빠집니다. 진행 중인 달은 그날까지의 합계라 다른 달보다 작습니다.';
+  } else if (k === 'avg') {
+    const c = chgOf(op);
+    val = eok(avgOf(op)) + '원'; sub = `${per} · 전월 대비 ${delta(c.chg)}`;
+    f = Tm('매출 합계', eok(sum(op, 'sil'))) + O('÷') + Tm('영업일 합계', sum(op, 'days').toLocaleString('ko-KR') + '일') + O('=') + Tm('점포당 하루 매출', eok(avgOf(op)) + '원', 'res');
+    f2 = Tm(`이번 달 (전월에도 영업한 ${c.n}곳)`, c.a ? eok(c.a) : '–') + O('÷') + Tm('같은 매장 전월', c.b ? eok(c.b) : '–') + O('− 1 =') + Tm('전월 대비', delta(c.chg), 'res');
+    teams = teamTable(op, [['일평균', rs => avgOf(rs) ? eok(avgOf(rs)) : '–'], ['전월 대비', rs => delta(chgOf(rs).chg)]], rs => avgOf(rs) || 0);
+    const ch = op.filter(r => r.chg != null).sort((a, b) => a.chg - b.chg);
+    stTitle = '많이 줄어든 매장 · 많이 늘어난 매장';
+    const cols = [['일평균', r => eok(r.avg)], ['전월 일평균', r => eok(r.pavg)], ['전월 대비', r => delta(r.chg)]];
+    stores = `<div class="why-two"><div><h4>많이 줄어든 8곳</h4>${storeTable(ch.slice(0, 8), cols)}</div><div><h4>많이 늘어난 8곳</h4>${storeTable(ch.slice(-8).reverse(), cols)}</div></div>`;
+    note = '영업일 = 매출이 있는 날. 전월 대비는 두 달 모두 영업한 매장만 비교합니다. 새로 연 매장이나 쉰 매장 때문에 숫자가 흔들리지 않게 하려는 것입니다.';
+    use = '팀 평가의 매출 성장 KPI에 그대로 쓰입니다: +5% 이상 만점 · 0% 이상 85% · −5% 이상 70% · −10% 이상 50% · 그 아래 30%.';
+  } else if (k === 'fg') {
+    val = eok(sum(op, 'fg')) + '원'; sub = `${per} · VAT 별도`;
+    f = Tm('직영 배송', eok(sum(D, 'fg'))) + O('+') + Tm('가맹 배송', eok(sum(F, 'fg'))) + O('=') + Tm('동원 배송 합계', eok(sum(op, 'fg')) + '원', 'res');
+    const tot = sum(op, 'fg') || 1;
+    teams = teamTable(op, [['배송', rs => eok(sum(rs, 'fg'))], ['비중', rs => pct(sum(rs, 'fg') / tot)]], rs => sum(rs, 'fg'));
+    stTitle = '배송이 많은 매장 15곳'; stores = storeTable(op.slice().sort((a, b) => b.fg - a.fg).slice(0, 15), [['동원 배송', r => eok(r.fg)], ['매출 가액', r => eok(r.ga)], ['비율', r => pct(r.ratio)]]);
+    note = '동원홈푸드 푸드가이드의 배송 금액(VAT 별도)을 매장마다 더했습니다. 매출이 있는 매장만 넣었습니다.';
+  } else if (k === 'food') {
+    const r = ratioOf(D);
+    val = pct(r); sub = `${per} · 직영 ${D.length}곳`;
+    f = Tm('직영 동원 배송', eok(sum(D, 'fg'))) + O('÷') + Tm('직영 매출 가액 (VAT 제외)', eok(sum(D, 'ga'))) + O('=') + Tm('식재료율', pct(r), 'res');
+    teams = teamTable(D, [['식재료율', rs => pct(ratioOf(rs))], ['배송', rs => eok(sum(rs, 'fg'))]], rs => ratioOf(rs) || 0);
+    stTitle = '식재료율이 높은 직영점'; stores = storeTable(D.slice().sort((a, b) => (b.ratio || 0) - (a.ratio || 0)).slice(0, 15), [['동원 배송', x => eok(x.fg)], ['매출 가액', x => eok(x.ga)], ['식재료율', x => `<b class="${x.ratio > 0.33 ? 'neg' : ''}">${pct(x.ratio)}</b>`]]);
+    note = '매출 가액 = OKPOS 매출에서 VAT를 뺀 금액. 동원에서 받은 식재료만 넣은 값이라, 다른 곳에서 산 식재료는 빠져 있습니다.';
+    use = '팀 평가의 식재료율 KPI: 27% 이하 만점 · 30% 이하 80% · 33% 이하 60% · 그 위 40%.';
+  } else if (k === 'purchase') {
+    const r = ratioOf(F);
+    val = pct(r); sub = `${per} · 가맹 ${F.length}곳 · 중앙값 ${pct(medF)}`;
+    f = Tm('가맹 동원 배송', eok(sum(F, 'fg'))) + O('÷') + Tm('가맹 매출 가액 (VAT 제외)', eok(sum(F, 'ga'))) + O('=') + Tm('사입 비율', pct(r), 'res');
+    f2 = Tm('매장별 비율의 가운데 값 (중앙값)', pct(medF)) + O('× ½ =') + Tm('이보다 낮으면 구매 이탈 의심', pct(medF == null ? null : medF / 2), 'res');
+    teams = teamTable(F, [['사입 비율', rs => pct(ratioOf(rs))], ['배송', rs => eok(sum(rs, 'fg'))]], rs => ratioOf(rs) || 0);
+    stTitle = '사입 비율이 낮은 가맹점 (구매 이탈 의심 먼저)'; stores = storeTable(F.slice().sort((a, b) => (a.ratio || 0) - (b.ratio || 0)).slice(0, 15), [['동원 배송', x => eok(x.fg)], ['매출 가액', x => eok(x.ga)], ['사입 비율', x => `<b class="${!x.fg || (medF && x.ratio < medF / 2) ? 'neg' : ''}">${x.fg ? pct(x.ratio) : '배송 없음'}</b>`]]);
+    note = '중앙값은 동원 배송이 있는 가맹점들의 비율을 줄 세웠을 때 가운데 값입니다. 평균보다 극단값에 덜 흔들립니다.';
+    use = '팀 평가의 사입 KPI: 중앙값 이상 만점 · 중앙값의 80% 이상 0.8 · 60% 이상 0.6 · 그 아래 0.4.';
+  } else {
+    const rr = rows.map(r => ({r, k: risks(r, medF, isCur)})).filter(x => x.k.length), has = re => rr.filter(x => x.k.some(y => re.test(y[1]))).length;
+    const rules = [['일평균 15% 이상 하락', /일평균/], ['매출 없음', /매출 없음/], ['동원 배송 없음', /동원 배송 없음/], ['사입 비율 낮음', /사입 비율/], ['장기휴무', /장기휴무/]];
+    const excel = rr.filter(x => x.r.s.risk).length;
+    val = rr.length + '곳'; sub = `${per} · 조건 중 하나라도 걸린 매장`;
+    f = rules.map(([n, re]) => Tm(n, has(re) + '곳')).join(O('·')) + O('·') + Tm('엑셀 표시 (폐점위기 등)', excel + '곳') + O('→') + Tm('주의 매장 (겹치면 한 번)', rr.length + '곳', 'res');
+    teams = teamTable(rr.map(x => x.r), [['주의 매장', rs => rs.length + '곳']], rs => rs.length);
+    stTitle = '주의 매장 전체'; stores = storeTable(rr.map(x => Object.assign(x.r, {_k: x.k})), [['일평균', r => r.avg ? eok(r.avg) : '–'], ['전월 대비', r => delta(r.chg)], ['걸린 조건', r => r._k.map(y => `<span class="tag ${y[0]}">${esc(y[1])}</span>`).join(' '), 1]]);
+    note = `조건: 일평균이 전월보다 15% 이상 줄었음 · 운영 중인데 매출 없음 · 가맹점 동원 배송 없음 · 사입 비율이 가맹 중앙값(${pct(medF)})의 절반 미만 · 엑셀에 폐점위기·장기휴무 표시. 진행 중인 달은 매출 없음은 4일째부터, 동원 조건은 7일째부터 봅니다.`;
+  }
+  const fType = $('#fType').value || '전체', fDept = $('#fDept').selectedOptions[0] ? $('#fDept').selectedOptions[0].textContent : '전체', fP = $('#fPerson').selectedOptions[0] ? $('#fPerson').selectedOptions[0].textContent : '전체';
+  el.innerHTML = `<div class="why">
+    <div class="why-top"><button type="button" class="ghost" id="whyBack">← 대시보드</button>
+      <div class="why-tabs" role="tablist">${Object.entries(WHY_NAME).filter(([x]) => !(($('#fType').value === '가맹' && x === 'food') || ($('#fType').value === '직영' && x === 'purchase'))).map(([x, n]) => `<button type="button" role="tab" aria-selected="${x === k}" class="chip${x === k ? ' on' : ''}" data-w="${x}">${n}</button>`).join('')}</div></div>
+    <div class="why-hero"><div class="kpi"><div class="lab">${WHY_NAME[k]}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>
+      <div class="why-scope"><span>범위</span><b>${esc(per)}</b><b>${esc(fType)}</b><b>${esc(fDept)}</b><b>${esc(fP)}</b><small>대시보드 위 필터 그대로 · 바꾸려면 대시보드에서</small></div></div>
+    <div class="card"><div class="card-h"><h3>어떻게 계산했나</h3></div><div class="why-f">${f}</div>${f2 ? `<div class="why-f">${f2}</div>` : ''}<p class="desc" style="margin-top:12px">${note}</p>${use ? `<p class="why-use">${use}</p>` : ''}</div>
+    <div class="card"><div class="card-h"><h3>조직별로 나누면</h3></div><div class="scroll">${teams}</div></div>
+    <div class="card"><div class="card-h"><h3>${stTitle}</h3><span class="hint">줄을 누르면 AI 비서가 그 매장을 분석합니다</span></div><div class="scroll">${stores}</div></div></div>`;
+  $('#whyBack').onclick = () => { const b = document.querySelector('#tabs [data-tab="dash"]'); if (b) b.click(); };
+  el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => openWhy(b.dataset.w));
+  const ids = [...el.querySelectorAll('tr[data-sid]')].map(x => x.dataset.sid), go = id => k === 'risk' ? openRisk(id, ids) : aiStore(id);
+  el.querySelectorAll('tr[data-sid]').forEach(tr => { tr.onclick = () => go(tr.dataset.sid); tr.onkeydown = e => { if (e.key === 'Enter') go(tr.dataset.sid); }; });
+}
+
+/* ---- 주의 매장 보고서: 주의 매장을 누를 때만 열림 (메뉴 없음) ----
+   왜 주의 매장인지(걸린 조건마다 숫자 근거), 본부장이 확인할 것, 최근 점검·소통·지시 업무를 한 장에. AI 없이 숫자로만 씁니다. */
+const RISK = {id: null, list: [], extra: {}};
+function openRisk(id, list){
+  if (!$('#tab-risk')) $('main').insertAdjacentHTML('beforeend', '<section id="tab-risk" class="tab" aria-label="주의 매장 보고서"></section>');
+  RISK.id = id; if (list && list.length) RISK.list = list; tab = 'risk';
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-risk'));
+  if (location.hash !== '#risk') location.hash = 'risk';
+  renderAll(); window.scrollTo(0, 0);
+}
+async function riskExtra(id){
+  if (RISK.extra[id]) return RISK.extra[id];
+  const [q, c] = await Promise.all([
+    can('qsc.view') ? SBC.from('portal_qsc').select('month, status, score, grade, critical_fail').eq('store_id', id).order('month', {ascending: false}).limit(4).then(x => x.data || [], () => []) : Promise.resolve([]),
+    can('comms.view') ? SBC.from('portal_comms').select('date, kind, title, requests, followup, status, due').eq('store_id', id).order('date', {ascending: false}).limit(6).then(x => x.data || [], () => []) : Promise.resolve(null)]);
+  return (RISK.extra[id] = {qsc: q.filter(x => x.status !== 'draft'), comms: c});
+}
+function renderRisk(){
+  const el = $('#tab-risk'); if (!el || !DATA) return;
+  const id = RISK.id, month = $('#fMonth').value || DATA.cur, isCur = month === DATA.cur, ms = DATA.months, mi = ms.indexOf(month), pm = ms[mi - 1];
+  const all = storeRows(month), r = all.find(x => x.id === id);
+  if (!r) { el.innerHTML = '<p class="hint">매장을 찾지 못했습니다.</p>'; return; }
+  const s = r.s, medF = median(all.filter(x => x.type === '가맹' && x.sil && x.fg).map(x => x.ratio)), K = risks(r, medF, isCur);
+  const perDay = m => { const a = m && s.sales[m]; return a && a[3] ? a[1] / a[3] : null; }, ratioM = m => { const a = m && s.sales[m]; return a && a[2] ? ((s.fg || {})[m] || 0) / a[2] : null; };
+  const peers = all.filter(x => x.type === r.type && x.status === '운영' && x.avg), peerMed = median(peers.map(x => x.avg)), rank = r.avg ? peers.filter(x => x.avg > r.avg).length + 1 : null;
+  let streak = 0; for (let i = mi; i > 0; i--) { const a = perDay(ms[i]), b = perDay(ms[i - 1]); if (a != null && b != null && a < b) streak++; else break; }
+  const m3 = ms[mi - 3], chg3 = r.avg && perDay(m3) ? r.avg / perDay(m3) - 1 : null;
+  const lastSale = ms.slice(0, mi + 1).reverse().find(m => (s.sales[m] || [])[1]);
+  const fg3 = ms.slice(Math.max(0, mi - 2), mi + 1).map(m => `${m.slice(5)}월 ${eok((s.fg || {})[m] || 0)}`).join(' · ');
+  // 걸린 조건마다: 왜 · 확인할 것
+  const why = K.map(([tone, lab]) => {
+    if (/일평균/.test(lab)) return {tone, title: `일평균 매출 ${pct(r.chg, 0)}`, facts: `이번 달 하루 ${eok(r.avg)}원, 전월 ${eok(r.pavg)}원.${streak >= 2 ? ` <b>${streak}개월 연속 하락</b>.` : ''}${chg3 != null ? ` 3개월 전보다 ${pct(chg3)}.` : ''} 같은 ${r.type} ${peers.length}곳 중 ${rank}위 (중앙값 ${eok(peerMed)}원).${isCur ? ` 진행 중인 달(1~${DATA.curDay}일) 기준입니다.` : ''}`,
+      check: ['담당자에게 하락 원인 확인: 영업시간·인력 공백·주변 경쟁점·메뉴/가격 변경', streak >= 2 ? '연속 하락이라 일시적 요인보다 구조적 원인 가능성 — 현장 방문 권장' : '일시적 요인(휴무·행사·날씨)인지 먼저 확인']};
+    if (/매출 없음/.test(lab)) return {tone, title: '운영 중인데 이 달 매출 없음', facts: `OKPOS에 ${month} 매출이 없습니다. 마지막 매출: ${lastSale || '기록 없음'}.`, check: ['영업 여부 현장 확인', 'POS 코드 변경·연결 문제인지 ‘데이터 연결’ 탭 확인']};
+    if (/동원 배송 없음/.test(lab)) return {tone, title: '매출은 있는데 동원 배송 없음', facts: `이 달 매출 ${eok(r.sil)}원, 동원 배송 0원. 최근 3개월 배송: ${fg3}.`, check: ['사입 외 구매(구매 이탈) 여부 점주 면담', '푸드가이드 사업장 연결이 빠진 것은 아닌지 ‘데이터 연결’ 탭 확인']};
+    if (/사입 비율/.test(lab)) return {tone, title: `사입 비율 ${pct(r.ratio)} — 가맹 중앙값의 절반 미만`, facts: `동원 배송 ${eok(r.fg)}원 ÷ 매출 가액 ${eok(r.ga)}원 = ${pct(r.ratio)}. 가맹 중앙값 ${pct(medF)}. 전월 ${pct(ratioM(pm))}.`, check: ['필수 품목 외부 구매 여부 확인', '전월보다 떨어졌다면 언제부터인지 점주 소통 기록 확인']};
+    if (/장기휴무/.test(lab)) return {tone, title: '장기휴무', facts: '매장 기준표(엑셀) 상태가 장기휴무입니다.', check: ['재개 예정일·폐점 여부 확인']};
+    return {tone, title: `매장 기준표 표시: ${esc(lab)}`, facts: `매장 기준표(엑셀)에 ‘${esc(lab)}’로 표시되어 있습니다.`, check: ['폐점·양도양수 진행 상황과 미수금 확인']};
+  });
+  const crit = K.filter(x => x[0] === 'crit').length, verdict = crit ? '위험' : '주의';
+  const tasks = ORG.tasks.filter(t => (t.stores || []).includes(id));
+  const openT = tasks.filter(t => !['보고', '확인'].includes(t.lane));
+  // 월별 하루 매출 막대
+  const series = ms.map(m => ({m, v: perDay(m)})), mx = Math.max(1, ...series.map(x => x.v || 0));
+  const bars = `<div class="rk-bars" role="img" aria-label="월별 하루 매출">${series.map((x, i) => `<div class="${x.m === month ? 'on' : ''}"><em>${x.v ? eok(x.v) : '–'}</em><i style="height:${x.v ? Math.max(4, x.v / mx * 100) : 0}%;--d:${i * 50}ms"></i><span>${x.m.slice(5)}월</span></div>`).join('')}</div>`;
+  const idx = RISK.list.indexOf(id), prev = RISK.list[idx - 1], next = RISK.list[idx + 1], nm = x => (DATA.stores.find(y => y.id === x) || {}).name || '';
+  const due7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString('sv'); })();
+  el.innerHTML = `<div class="rk">
+    <div class="why-top"><button type="button" class="ghost" id="rkBack">← 대시보드</button>
+      <div class="rk-nav">${RISK.list.length > 1 ? `<button type="button" class="ghost" id="rkPrev" ${prev ? '' : 'disabled'}>‹ ${esc(nm(prev) || '처음')}</button><span class="hint">${idx + 1} / ${RISK.list.length}</span><button type="button" class="ghost" id="rkNext" ${next ? '' : 'disabled'}>${esc(nm(next) || '마지막')} ›</button>` : ''}</div></div>
+    <div class="rk-head v-${verdict === '위험' ? 'crit' : 'warn'}">
+      <div><span class="rk-v">${verdict}</span><h2>${esc(r.name)} ${`<span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span>`}</h2>
+        <p class="rk-line">${why.map(w => esc(w.title.replace(/<[^>]+>/g, ''))).join(' · ')}</p>
+        <div class="hint">${esc(r.person || '담당 미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${esc([s.region, s.gu].filter(Boolean).join(' '))} · ${esc(isCur ? `${month} 1~${DATA.curDay}일` : month)} 기준</div></div>
+      <div class="rk-act"><button type="button" id="rkTask">업무 지시하기</button><button type="button" class="ghost" id="rkAi">AI에게 더 묻기</button><button type="button" class="ghost" id="rkPrint">인쇄</button></div></div>
+    <div class="kpis rk-kpis">
+      <div class="kpi"><div class="lab">이 달 매출</div><div class="val">${r.sil ? eok(r.sil) + '원' : '0원'}</div><div class="sub">영업 ${r.days || 0}일</div></div>
+      <div class="kpi"><div class="lab">하루 매출</div><div class="val">${r.avg ? eok(r.avg) + '원' : '–'}</div><div class="sub">전월 대비 ${delta(r.chg)}</div></div>
+      <div class="kpi"><div class="lab">같은 ${r.type} 중 순위</div><div class="val">${rank ? rank + '위' : '–'}</div><div class="sub">${peers.length}곳 중 · 중앙값 ${eok(peerMed)}</div></div>
+      <div class="kpi"><div class="lab">${r.type === '가맹' ? '사입 비율' : '식재료율'}</div><div class="val">${pct(r.ratio)}</div><div class="sub">${r.type === '가맹' ? `가맹 중앙값 ${pct(medF)}` : '동원 배송 ÷ 매출 가액'}</div></div></div>
+    <div class="rk-grid">
+      <div class="card"><div class="card-h"><h3>왜 주의 매장인가</h3><span class="pill">${K.length}가지 조건</span></div>
+        <div class="rk-why">${why.map((w, i) => `<div class="rk-w t-${w.tone}" style="--d:${i * 90}ms"><b>${w.title}</b><p>${w.facts}</p><ul>${w.check.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('')}</div></div>
+      <div class="card"><div class="card-h"><h3>본부장 확인할 것</h3></div><ol class="rk-todo" id="rkTodo"></ol></div>
+    </div>
+    <div class="card"><div class="card-h"><h3>월별 하루 매출</h3><span class="hint">고른 달 진하게 · 같은 ${r.type} 중앙값 ${eok(peerMed)}원</span></div>${bars}</div>
+    <div class="rk-grid">
+      <div class="card"><div class="card-h"><h3>점주 소통</h3></div><div id="rkComms"><p class="hint">불러오는 중…</p></div></div>
+      <div class="card"><div class="card-h"><h3>QSC 점검 · 지시 업무</h3></div><div id="rkQsc"><p class="hint">불러오는 중…</p></div>
+        <h4 class="rk-h4">이 매장 지시 업무 <span class="hint">${tasks.length}건</span></h4>
+        <div class="cl-list">${tasks.map(t => { const st = taskState(t); return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${esc(t.title)}</b><small>${esc(deptName(t.dept))} · ${TASK_ST[st.k]}</small></span><em>${t.due ? esc(t.due.slice(5).replace('-', '/')) : ''}</em></button>`; }).join('') || '<p class="hint">이 매장을 대상으로 한 업무가 없습니다.</p>'}</div></div>
+    </div></div>`;
+  const todo = () => {
+    const X = RISK.extra[id] || {}, out = [];
+    why.forEach(w => out.push(w.check[0]));
+    if (X.comms && !X.comms.some(c => c.date && (Date.now() - new Date(c.date).getTime()) / 864e5 <= 30)) out.push('최근 30일 점주 소통 기록이 없습니다 — 담당자 면담·통화 일정 잡기');
+    if (X.comms) { const op = X.comms.filter(c => c.followup && c.status !== '완료'); if (op.length) out.push(`끝나지 않은 후속조치 ${op.length}건 — 처리 기한 확인`); }
+    if (X.qsc && X.qsc[0] && X.qsc[0].score != null && X.qsc[0].score < 80) out.push(`최근 QSC ${X.qsc[0].score}점 — 재점검 일정 잡기`);
+    if (!openT.length) out.push('진행 중인 지시 업무가 없습니다 — 원인 보고를 업무로 지시하기');
+    $('#rkTodo').innerHTML = [...new Set(out)].map((x, i) => `<li style="--d:${i * 70}ms">${esc(x)}</li>`).join('');
+  };
+  todo();
+  $('#rkBack').onclick = () => { const b = document.querySelector('#tabs [data-tab="dash"]'); if (b) b.click(); };
+  if ($('#rkPrev')) { $('#rkPrev').onclick = () => prev && openRisk(prev); $('#rkNext').onclick = () => next && openRisk(next); }
+  $('#rkAi').onclick = () => aiStore(id);
+  $('#rkPrint').onclick = () => window.print();
+  $('#rkTask').onclick = () => { if (!can('task.create')) return toast('업무 지시 권한이 없습니다');
+    editTask(null, {dept: r.did || '', due: due7, stores: [id], pri: crit ? 'h' : 'm', title: `${r.name} 주의 원인 보고 (${why.map(w => w.title.replace(/<[^>]+>/g, '')).join(', ')})`.slice(0, 120), note: why.map(w => '· ' + w.check[0]).join('\n')}); };
+  $('#rkTask').classList.toggle('hidden', !can('task.create'));
+  el.querySelectorAll('.cl[data-id]').forEach(b => b.onclick = () => editTask(ORG.tasks.find(t => t.id === b.dataset.id)));
+  riskExtra(id).then(X => {
+    if (RISK.id !== id || tab !== 'risk') return;
+    $('#rkComms').innerHTML = X.comms == null ? '<p class="hint">점주 소통을 볼 권한이 없습니다.</p>' : X.comms.length ? `<div class="rk-comms">${X.comms.map(c => `<div class="rk-c"><div><b>${esc(c.title || c.kind || '소통')}</b><span class="hint">${esc(c.date || '')}${c.status ? ' · ' + esc(c.status) : ''}${c.due ? ' · 기한 ' + esc(c.due) : ''}</span></div>${c.requests ? `<p><small>요청</small>${esc(c.requests)}</p>` : ''}${c.followup ? `<p><small>후속조치</small>${esc(c.followup)}</p>` : ''}</div>`).join('')}</div>` : '<p class="hint">소통 기록이 없습니다.</p>';
+    $('#rkQsc').innerHTML = X.qsc.length ? `<div class="rk-qsc">${X.qsc.map(q => `<div><small>${esc(q.month)}</small><b>${q.score == null ? '–' : q.score}</b><span>${esc(q.grade || '')}${q.critical_fail ? ' · 치명 항목' : ''}</span></div>`).join('')}</div>` : '<p class="hint">QSC 점검 기록이 없습니다.</p>';
+    todo();
+  });
 }
 
 async function enter(){
