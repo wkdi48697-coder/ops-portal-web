@@ -1648,7 +1648,7 @@ function openCommEditor(r, pre){
     catch (e) { toast('저장하지 못했습니다: ' + e.message); $('#ceSave').disabled = false; }
   };
   if ($('#ceDel')) $('#ceDel').onclick = async () => { if (!confirm('이 기록을 지울까요? 되돌릴 수 없습니다.')) return; try { await rpc('portal_comm_delete', {p_id: E.id}); toast('지웠습니다'); close(); } catch (e) { toast(e.message); } };
-  if ($('#recBtn')) bindRecorder(() => { const st = val(); return st ? {store_id: st.id, kind: E.kind, date: E.date} : null; });
+  if ($('#recBtn')) bindRecorder(() => { const st = val(); return st ? {store_id: st.id, store_name: st.name, kind: E.kind, date: E.date} : null; });
   prev(); window.scrollTo(0, 0);
   if (pre && pre.rec) { $('#ceOrg').click(); $('#ceMsg').textContent = '녹음에서 바꾼 글을 자동 정리했습니다. 확인하고 저장하세요 · ' + $('#ceMsg').textContent; }
 }
@@ -1711,15 +1711,15 @@ async function renderRecordings(){
   let rows = [], agent = null;
   try {
     rows = await selAll('portal_recordings', 'id, store_id, store_name, kind, date, status, size, duration, transcript, error, owner, created_by, audio_deleted, created_at, updated_at', b => b.neq('status', 'saved').order('created_at', {ascending: false}).limit(50));
-    const {data} = await SBC.from('portal_meta').select('doc').eq('key', 'agent').maybeSingle(); agent = data && data.doc;
+    const {data} = await SBC.from('portal_meta').select('doc').eq('key', 'rec_agent').maybeSingle(); agent = data && data.doc;
   } catch (e) { box.classList.add('hidden'); return; }
   box.classList.toggle('hidden', !rows.length);
   clearTimeout(recPoll);
   if (!rows.length) return;
-  const off = !agent || ago(agent.heartbeat) > 180, noW = agent && agent.whisper && agent.whisper.ready === false;
+  const off = !agent || ago(agent.heartbeat) > 180, noW = !off && agent.whisper && agent.whisper.ready === false;
   const S = {queued: ['warn', '변환 대기'], transcribing: ['', '텍스트로 바꾸는 중…'], done: ['ok', '변환 완료'], error: ['crit', '실패']};
   const mm = s => s ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : '';
-  box.innerHTML = `<div class="card-h"><h3>녹음 → 회의록</h3><span class="hint">${off ? '<span class="down">수집 PC가 꺼져 있어 변환이 멈춰 있습니다</span>' : noW ? '<span class="down">수집 PC에 음성 인식이 아직 설치되지 않았습니다</span>' : '수집 PC가 차례로 텍스트로 바꿉니다 (외부 전송 없음)'}</span></div>
+  box.innerHTML = `<div class="card-h"><h3>녹음 → 회의록</h3><span class="hint">${off ? '<span class="down">수집 PC의 녹음 변환 프로그램이 꺼져 있어 변환이 멈춰 있습니다</span>' : noW ? `<span class="down">수집 PC에서 음성 인식을 준비하지 못했습니다${agent.whisper.error ? ' — ' + esc(agent.whisper.error) : ''}</span>` : '수집 PC가 차례로 텍스트로 바꿉니다 (외부 전송 없음)'}</span></div>
     <div class="rec-items">${rows.map(r => `<div class="rec-item" data-id="${esc(r.id)}"><div><b>${esc(r.store_name || '')}</b> <span class="hint">${esc(r.owner || '')} · ${esc(kst(r.created_at).slice(5))}${r.duration ? ' · ' + mm(+r.duration) : r.size ? ` · ${(r.size / 1e6).toFixed(1)}MB` : ''}</span></div>
       <span class="tag ${S[r.status][0]}">${S[r.status][1]}</span>
       ${r.status === 'done' ? `<span class="hint rec-snip">${esc((r.transcript || '').slice(0, 60))}…</span><button type="button" data-a="make">회의록 만들기</button>` : r.status === 'error' ? `<span class="hint rec-snip">${esc(r.error || '')}</span>${r.audio_deleted ? '' : '<button type="button" class="ghost" data-a="retry">다시 시도</button>'}` : '<span class="rec-snip"></span>'}
