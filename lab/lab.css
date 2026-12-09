@@ -1,0 +1,86 @@
+/* [테스트 판] ../theme.css 위에 움직임만 더합니다. 원래 사이트에는 영향이 없습니다. */
+:root{--spring:cubic-bezier(.34,1.45,.64,1);--eo:cubic-bezier(.23,1,.32,1)}
+.lab-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lab-flag{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:#f5b301;color:#141414;text-decoration:none;white-space:nowrap}
+.lab-flag:hover{filter:brightness(.95)}
+
+/* 판 등장 · 화면에 들어올 때 */
+.lab-pre{opacity:0}
+.lab-in{animation:labIn .65s var(--eo) both}
+@keyframes labIn{from{opacity:0;transform:translateY(24px) scale(.97)}}
+
+/* 제목 글자 드러내기 */
+#pageTitle .lw{display:inline-block;overflow:hidden;vertical-align:bottom;padding-bottom:.08em;margin-bottom:-.08em}
+#pageTitle .lw>span{display:inline-block;animation:labUp .7s var(--eo) both}
+@keyframes labUp{from{transform:translateY(110%)}}
+
+/* 숫자판 자릿수 굴리기 */
+.kpi .val .rw{display:inline-block;white-space:nowrap}
+.kpi .val .rw>span{display:inline-block;height:1em;line-height:1em;vertical-align:top}
+.kpi .val .rd{overflow:hidden}
+.kpi .val .rs{display:block}.kpi .val .rs>span{display:block;height:1em;line-height:1em}
+.kpi .val .rg{display:none}
+
+/* 손에 닿는 느낌: 떠오르기·누르기 */
+.kpi,.risk,.dn,.ai-pickc,.ai-q{transition:transform .35s var(--spring),box-shadow .35s var(--eo)}
+.kpi:hover,.dn:hover{transform:translateY(-5px);box-shadow:0 18px 34px -14px rgba(0,0,0,.28)}
+.risk:hover,.ai-pickc:hover{transform:translateY(-3px);box-shadow:0 12px 26px -14px rgba(0,0,0,.25)}
+.ai-q:hover{transform:translateX(3px)}
+button:not(:disabled),.risk.click{transition:transform .14s var(--eo),background-color .2s,color .2s,box-shadow .2s}
+button:not(:disabled):active,.risk.click:active{transform:scale(.96)}
+.tbl tbody tr{transition:background-color .2s}
+.tbl tbody tr.click:hover td{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.kpi .kviz{transition:transform .4s var(--spring)}.kpi:hover .kviz{transform:scale(1.08) rotate(-3deg)}
+
+/* 메뉴: 미끄러지는 선택 알약 */
+.rail .tabs{position:relative}
+.lab-ind{position:absolute;left:0;top:0;border-radius:999px;background:#fff;pointer-events:none;z-index:0;
+  transition:transform .55s var(--spring),width .3s var(--eo),height .3s var(--eo),opacity .2s}
+html[data-theme="dark"] .lab-ind{background:#f1f1ef}
+.rail .tabs button{z-index:1}
+.rail .tabs button.on{background:transparent}
+.rail .tabs button.on svg{animation:labIcon .5s var(--spring)}
+@keyframes labIcon{0%{transform:scale(.6) rotate(-12deg)}100%{transform:none}}
+.rail .tabs button:hover svg{transform:translateY(-1px)}
+.rail svg{transition:transform .25s var(--spring)}
+
+/* 스크롤 진행 선 · 위 바 줄어들기 */
+.lab-prog{position:fixed;left:0;top:0;height:3px;width:100%;background:var(--ink);transform:scaleX(0);transform-origin:0 50%;z-index:60;pointer-events:none}
+.topbar{transition:padding .3s var(--eo),box-shadow .3s var(--eo)}
+.topbar.lab-scrolled{padding-top:10px;padding-bottom:8px;box-shadow:0 10px 24px -16px rgba(0,0,0,.35)}
+
+/* 살아 있는 데이터 점 (모션 04 펄스) */
+#dataStamp{display:inline-flex;align-items:center;gap:8px}
+#dataStamp::before{content:"";width:8px;height:8px;border-radius:50%;background:#3ddc84;flex:none;animation:labLive 1.8s var(--eo) infinite}
+@keyframes labLive{0%{box-shadow:0 0 0 0 rgba(61,220,132,.55)}80%,100%{box-shadow:0 0 0 9px rgba(61,220,132,0)}}
+.ai-dot{animation:labLive 1.8s var(--eo) infinite}
+
+/* AI 기다림: 점 세 개 (모션 07) */
+.ai-spin{border:0;width:34px;height:10px;border-radius:0;animation:none;position:relative;
+  background:radial-gradient(circle,var(--ink) 4px,transparent 4.5px) 0 50%/10px 10px no-repeat,
+             radial-gradient(circle,var(--ink) 4px,transparent 4.5px) 12px 50%/10px 10px no-repeat,
+             radial-gradient(circle,var(--ink) 4px,transparent 4.5px) 24px 50%/10px 10px no-repeat;
+  animation:labDots 1.1s ease-in-out infinite}
+@keyframes labDots{
+  0%,100%{background-position:0 50%,12px 50%,24px 50%}
+  20%{background-position:0 0,12px 50%,24px 50%}
+  40%{background-position:0 50%,12px 0,24px 50%}
+  60%{background-position:0 50%,12px 50%,24px 0}}
+
+/* 토스트: 아래에서 튀어 오르기 (모션 22) */
+.toast{transform:translate(-50%,24px) scale(.94);transition:opacity .25s,transform .45s var(--spring)}
+.toast.on{transform:translate(-50%,0) scale(1)}
+
+/* 게이지 손잡이 그림자 · 색종이 */
+#dashGauge .gk{filter:drop-shadow(0 3px 6px rgba(0,0,0,.28))}
+.lab-conf{position:fixed;width:8px;height:12px;border-radius:2px;z-index:70;pointer-events:none}
+
+/* AI 패널 열릴 때 내용 차례로 */
+.ai-panel.open .ai-body>*{animation:labIn .5s var(--eo) both}
+.ai-panel.open .ai-body>*:nth-child(2){animation-delay:.06s}.ai-panel.open .ai-body>*:nth-child(3){animation-delay:.12s}.ai-panel.open .ai-body>*:nth-child(n+4){animation-delay:.18s}
+
+@media (prefers-reduced-motion:reduce){
+  .lab-in,.lab-pre,#pageTitle .lw>span,.ai-panel.open .ai-body>*{animation:none!important;opacity:1!important}
+  #dataStamp::before,.ai-dot,.ai-spin,.rail .tabs button.on svg{animation:none!important}
+  .lab-ind,.toast,.kpi,.risk,.dn,button{transition:none!important}
+}
