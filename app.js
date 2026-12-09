@@ -1,0 +1,1295 @@
+'use strict';
+{
+/* ================= 공통 ================= */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won = v => Math.round(v || 0).toLocaleString('ko-KR');
+const eok = v => { v = v || 0; const a = Math.abs(v); return a >= 1e8 ? (v/1e8).toFixed(2)+'억' : a >= 1e4 ? Math.round(v/1e4).toLocaleString('ko-KR')+'만' : won(v); };
+const pct = (v, d=1) => v == null || !isFinite(v) ? '–' : (v*100).toFixed(d)+'%';
+const delta = v => v == null || !isFinite(v) ? '<span class="hint">–</span>' : `<span class="${v>=0?'up':'down'}">${v>=0?'▲':'▼'} ${Math.abs(v*100).toFixed(1)}%</span>`;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const uid = p => p + '-' + Math.random().toString(36).slice(2, 8);
+const median = a => { const s = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n-1)/2] : (s[n/2-1]+s[n/2])/2) : null; };
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); }
+/* ================= 슈퍼베이스 연결 · 로그인한 사람 ================= */
+let SBC = null, CFG = null, ME = null;   // ME = {user_id, login, name, role, person, dept, special, perms:Set}
+const ROLE_NAME = {admin: '관리자', head: '본부장', ceo: '대표', lead: '팀장', staff: '팀원', system: '수집 PC'};
+// 직급별 권한 (실제 막는 것은 슈퍼베이스의 권한 검사 함수·RLS. 화면은 같은 규칙으로 버튼을 숨긴다)
+const PERMS = {
+  admin: ['view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
+  head: ['view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
+  ceo: ['view.all', 'score.view', 'task.view', 'report.view'],
+  lead: ['score.view', 'task.create', 'task.edit', 'assign.edit', 'input.edit'],
+  staff: ['task.edit', 'input.edit'],
+  system: [],
+};
+const can = p => !!ME && ME.perms.has(p);
+const specialOf = d => !d ? '' : d.special || (/데스크/.test(d.name) ? 'desk' : /감찰/.test(d.name) ? 'audit' : '');
+function computeMe(profile){
+  const p = (ORG.people || []).find(x => x.id === profile.person);
+  const dept = p ? ORG.depts.find(d => d.id === p.dept) : null;
+  const special = ['lead', 'staff'].includes(profile.role) ? specialOf(dept) : '';
+  const perms = new Set(PERMS[profile.role] || []);
+  if (special) perms.add('view.all');
+  if (special === 'audit') perms.add('score.audit');
+  if (['admin', 'head', 'ceo', 'lead'].includes(profile.role)) perms.add('task.view');
+  ME = {...profile, dept: dept ? dept.id : '', special, perms};
+}
+async function rpc(name, args){ const {data, error} = await SBC.rpc(name, args); if (error) throw new Error(error.message); return data; }
+async function selAll(table, cols = '*', q){
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    let b = SBC.from(table).select(cols).range(from, from + 999);
+    if (q) b = q(b);
+    const {data, error} = await b;
+    if (error) throw new Error(`${table}: ${error.message}`);
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+async function callFn(name, body){
+  const {data, error} = await SBC.functions.invoke(name, {body});
+  if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch (e) {} throw new Error(m); }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+
+let ORG = null, DATA = null, BASE = null, INPUTS = {};
+const undo = [];
+let saveTimer = null;
+
+/* ================= 조직 데이터 ================= */
+// 업무 대분류: R&R·KPI 항목을 묶는 큰 갈래 (조직·R&R 편집에서 항목마다 바꿀 수 있음)
+const DEFAULT_CATS = [['sales', '매출'], ['profit', '수익성'], ['hr', '인사·근태'], ['ops', '영업·운영'], ['quality', '품질·고객'],
+  ['facility', '시설·안전'], ['franchise', '가맹 관리'], ['system', '시스템·IT'], ['admin', '행정·계약·법무'], ['audit', '감찰']];
+const CAT_RULES = [['audit', /감찰|점검|감독/], ['system', /POS|테이블오더|배달 플랫폼|인터넷|시스템|통신/], ['facility', /시설|유지보수|A\/S|방역|경비업체|보안/],
+  ['hr', /채용|퇴사|인력|근태|매니저|직원|결원/], ['quality', /QSC|VOC|고객|위생|청결|서비스|품질/], ['franchise', /사입|구매 이탈|폐점|미수금|가맹점별|가맹점 운영/],
+  ['profit', /수익|식재료|인건비|로스|비용|경비|렌탈/], ['sales', /매출|목표 달성|성장률|프로모션|판매|핵심상품|LSM/], ['admin', /행정|문서|보고|정보공개서|계약|법/]];
+const guessCat = t => (CAT_RULES.find(([, re]) => re.test(t || '')) || ['ops'])[0];
+const catName = id => ((ORG && ORG.cats || DEFAULT_CATS).find(c => c[0] === id) || [id, '기타'])[1];
+function normalize(o){
+  o.cats = o.cats && o.cats.length ? o.cats : DEFAULT_CATS.map(c => c.slice());
+  o.people = (o.people || []).map(p => ({id: p.id || uid('p'), name: p.name || '', role: p.role || '', dept: p.dept || 'hq', note: p.note || ''}));
+  o.depts = (o.depts || []).map(d => ({
+    id: d.id || uid('d'), name: d.name || '새 조직', kind: d.kind || '지원', scope: d.scope || '', desc: d.desc || '', special: d.special || '',
+    rr: (d.rr || []).map(x => typeof x === 'string' ? {id: uid('r'), text: x, cat: guessCat(x)} : {id: x.id || uid('r'), text: x.text || '', cat: x.cat || guessCat(x.text)}),
+    kpi: (d.kpi || []).map(x => Array.isArray(x) ? {id: uid('k'), area: x[0], item: x[1], pts: +x[2] || 0, cat: guessCat(x[0] + ' ' + x[1])}
+      : {id: x.id || uid('k'), area: x.area || '', item: x.item || '', pts: +x.pts || 0, cat: x.cat || guessCat(x.area + ' ' + x.item)}),
+  }));
+  o.assign = o.assign || {};
+  o.grades = o.grades || [];
+  o.scores = o.scores || {};   // {월: {조직id: {v: {KPI id: 점수}, note, locked}}}
+  o.tasks = o.tasks || [];     // 업무 지시
+  return o;
+}
+function setSave(t, cls){ const e = $('#saveState'); e.textContent = t; e.className = 'save-state ' + (cls || ''); }
+function mutate(fn, rerender = true){
+  undo.push(JSON.stringify(ORG)); if (undo.length > 80) undo.shift();
+  $('#undo').disabled = false;
+  fn();
+  scheduleSave();
+  if (rerender) renderAll();
+}
+function scheduleSave(){
+  setSave('저장 대기…', 'dirty');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 500);
+}
+// 마지막으로 받은 판(BASE)과 지금(ORG)의 차이만 슈퍼베이스에 보낸다. 권한 밖의 변경은 서버가 막는다.
+const STRUCT = o => ({title: o.title, goal: o.goal, grades: o.grades, cats: o.cats, people: o.people, depts: o.depts, draftApplied: !!o.draftApplied, source: o.source});
+let saving = false;
+async function saveNow(){
+  if (saving) { scheduleSave(); return; }
+  saving = true;
+  const base = JSON.parse(BASE), cur = JSON.parse(JSON.stringify(ORG)), J = JSON.stringify, denied = [];
+  try {
+    if (J(STRUCT(base)) !== J(STRUCT(cur))) {
+      if (can('org.edit')) await rpc('portal_save_org', {p_doc: STRUCT(cur)}); else denied.push('조직·R&R·KPI 편집');
+    }
+    const ach = {};
+    new Set([...Object.keys(base.assign), ...Object.keys(cur.assign)]).forEach(k => { if (base.assign[k] !== cur.assign[k]) ach[k] = cur.assign[k] || null; });
+    if (Object.keys(ach).length) { const r = await rpc('portal_set_assign', {p: ach}); if (r.denied) denied.push(`매장 배정 ${r.denied}건`); }
+    for (const m of new Set([...Object.keys(base.scores), ...Object.keys(cur.scores)])) {
+      for (const d of new Set([...Object.keys(base.scores[m] || {}), ...Object.keys(cur.scores[m] || {})])) {
+        const b = (base.scores[m] || {})[d] || {v: {}}, c = (cur.scores[m] || {})[d] || {v: {}};
+        for (const k of new Set([...Object.keys(b.v || {}), ...Object.keys(c.v || {})])) {
+          if ((b.v || {})[k] !== (c.v || {})[k]) {
+            try { await rpc('portal_set_score', {p_month: m, p_dept: d, p_kpi: k, p_value: (c.v || {})[k] ?? null}); } catch (e) { denied.push(e.message); }
+          }
+        }
+        if ((b.note || '') !== (c.note || '') || !!b.locked !== !!c.locked) {
+          try { await rpc('portal_set_score_meta', {p_month: m, p_dept: d, p_note: c.note || '', p_locked: !!c.locked, p_locked_at: c.lockedAt || null}); } catch (e) { denied.push(e.message); }
+        }
+      }
+    }
+    const bt = Object.fromEntries(base.tasks.map(t => [t.id, t])), ct = Object.fromEntries(cur.tasks.map(t => [t.id, t]));
+    for (const id of new Set([...Object.keys(bt), ...Object.keys(ct)])) {
+      if (J(bt[id]) === J(ct[id])) continue;
+      try {
+        if (!ct[id]) await rpc('portal_delete_task', {p_id: id});
+        else { const r = await rpc('portal_save_task', {p: ct[id]}); if (r.denied && r.denied.length) denied.push('업무 수정 일부'); }
+      } catch (e) { denied.push(e.message); }
+    }
+    if (denied.length) { toast('권한이 없어 저장하지 않은 변경: ' + [...new Set(denied)].join(', ')); await loadOrg(); renderAll(); }
+    else BASE = J(cur);
+    setSave('저장됨 ' + new Date().toTimeString().slice(0, 5));
+  } catch (e) {
+    setSave('저장 실패 — ' + e.message, 'err');
+  } finally { saving = false; }
+}
+$('#undo').onclick = () => { if (!undo.length) return; ORG = JSON.parse(undo.pop()); $('#undo').disabled = !undo.length; scheduleSave(); renderAll(); toast('되돌렸습니다'); };
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.target.closest('[contenteditable],input,textarea')) { e.preventDefault(); $('#undo').click(); }
+});
+const deptOf = pid => (ORG.people.find(p => p.id === pid) || {}).dept;
+const personName = pid => (ORG.people.find(p => p.id === pid) || {}).name || '';
+const deptName = did => did === 'hq' ? '본부' : (ORG.depts.find(d => d.id === did) || {}).name || '';
+
+/* ================= 탭 ================= */
+let tab = 'dash';
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-' + tab));
+  location.hash = tab;
+  renderAll();
+});
+function renderAll(){
+  if (!ORG) return;
+  if (tab === 'dash') renderDash();
+  if (tab === 'org') renderOrgTab();
+  if (tab === 'assign') renderBoard();
+  if (tab === 'input') renderInputs();
+  if (tab === 'report') renderReports();
+  if (tab === 'settings') renderSettings();
+  if (tab === 'data') renderData();
+}
+
+/* ================= 끌어 놓기 도우미 ================= */
+let drag = null;   // {k:'p'|'r'|'s', id, from}
+function dz(el, accept, onDrop, listSel){
+  el.addEventListener('dragover', e => {
+    if (!drag || !accept.includes(drag.k)) return;
+    e.preventDefault(); el.classList.add('drop');
+    if (listSel) {
+      el.querySelectorAll(listSel).forEach(x => x.classList.remove('insert'));
+      const after = [...el.querySelectorAll(listSel)].find(x => e.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2);
+      if (after) after.classList.add('insert');
+    }
+  });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) { el.classList.remove('drop'); el.querySelectorAll('.insert').forEach(x => x.classList.remove('insert')); } });
+  el.addEventListener('drop', e => {
+    e.preventDefault(); el.classList.remove('drop');
+    let idx = -1;
+    if (listSel) { const items = [...el.querySelectorAll(listSel)]; idx = items.findIndex(x => x.classList.contains('insert')); items.forEach(x => x.classList.remove('insert')); }
+    if (drag && accept.includes(drag.k)) onDrop(drag, idx);
+    drag = null;
+  });
+}
+function draggable(el, info){
+  if (info.k === 's' ? !can('assign.edit') : !can('org.edit')) return;   // 권한 없으면 끌 수 없게
+  el.draggable = true;
+  el.addEventListener('dragstart', e => { drag = info; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', info.id); el.classList.add('dragging'); });
+  el.addEventListener('dragend', () => { el.classList.remove('dragging'); });
+}
+function editable(el, get, set){
+  if (!can('org.edit')) { el.contentEditable = 'false'; return; }
+  el.contentEditable = 'true';
+  el.spellcheck = false;
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } if (e.key === 'Escape') { el.textContent = get(); el.blur(); } });
+  el.addEventListener('blur', () => { const v = el.textContent.trim(); if (v !== get()) mutate(() => set(v), false); });
+}
+
+/* ================= 조직·R&R·KPI ================= */
+function personChip(p){
+  const n = storeCount(p.id);
+  const c = document.createElement('span');
+  c.className = 'chip' + (/팀장|총괄|책임/.test(p.role) ? ' lead' : '');
+  c.innerHTML = `<b>${esc(p.name)}</b><span class="r">${esc(p.role)}</span>${n ? `<span class="n" title="배정 매장">${n}곳</span>` : ''}${p.note ? `<span class="r">· ${esc(p.note)}</span>` : ''}<button type="button" class="x" title="삭제" aria-label="${esc(p.name)} 삭제">×</button>`;
+  c.title = '끌어서 다른 조직으로 옮기거나, 눌러서 고치기';
+  draggable(c, {k: 'p', id: p.id});
+  c.onclick = e => { if (e.target.classList.contains('x')) { delPerson(p); } else editPerson(p); };
+  return c;
+}
+function storeCount(pid){ return Object.values(ORG.assign).filter(v => v === pid).length; }
+function delPerson(p){
+  const n = storeCount(p.id);
+  if (!confirm(`${p.name} 님을 삭제할까요?${n ? `\n배정된 매장 ${n}곳은 미배정으로 돌아갑니다.` : ''}`)) return;
+  mutate(() => { ORG.people = ORG.people.filter(x => x.id !== p.id); for (const k in ORG.assign) if (ORG.assign[k] === p.id) delete ORG.assign[k]; });
+}
+function peopleZone(deptId){
+  const z = document.createElement('div');
+  z.className = 'people';
+  ORG.people.filter(p => p.dept === deptId).forEach(p => z.appendChild(personChip(p)));
+  if (!z.children.length) z.innerHTML = '<span class="hint">담당자를 여기로 끌어 놓으세요</span>';
+  dz(z, ['p'], d => mutate(() => { ORG.people.find(p => p.id === d.id).dept = deptId; }));
+  return z;
+}
+function renderOrg(){
+  const t = $('#orgTitle'), g = $('#orgGoal');
+  if (document.activeElement !== t) t.textContent = ORG.title || '';
+  if (document.activeElement !== g) g.textContent = ORG.goal || '';
+  // 본부
+  const hq = $('#hqBox'); hq.innerHTML = '';
+  const hc = document.createElement('div'); hc.className = 'hqcard';
+  hc.innerHTML = `<b>${esc(ORG.title || '본부')}</b><div class="hint">총 ${totalStores()}개점 · 조직 ${ORG.depts.length}개 · 담당자 ${ORG.people.length}명</div>`;
+  hc.appendChild(peopleZone('hq'));
+  hq.appendChild(hc);
+  // 조직 카드
+  const box = $('#depts'); box.innerHTML = '';
+  const valid = new Set(['hq', ...ORG.depts.map(d => d.id)]);
+  const orphans = ORG.people.filter(p => !valid.has(p.dept));
+  ORG.depts.forEach((d, di) => box.appendChild(deptCard(d, di)));
+  if (orphans.length) {
+    const o = document.createElement('div'); o.className = 'dept';
+    o.innerHTML = '<h3>소속 없음</h3><p class="meta">삭제된 조직에 있던 담당자입니다. 다른 조직으로 끌어 옮기세요.</p>';
+    const z = document.createElement('div'); z.className = 'people'; orphans.forEach(p => z.appendChild(personChip(p))); o.appendChild(z);
+    box.appendChild(o);
+  }
+  $('#grades').innerHTML = ORG.grades.map((g, i) => `<span><b>${esc(g[1])}</b> ${esc(g[2])} · ${i === 0 ? g[0] + '~100점' : g[0] ? `${g[0]}~${ORG.grades[i-1][0]-1}점` : `${ORG.grades[i-1][0]}점 미만`}</span>`).join('');
+}
+function totalStores(){ return DATA ? DATA.stores.filter(s => s.status === '운영').length : '–'; }
+function deptCard(d, di){
+  const el = document.createElement('div');
+  el.className = 'dept'; el.dataset.kind = d.kind;
+  const assigned = DATA ? DATA.stores.filter(s => ORG.people.some(p => p.dept === d.id && ORG.assign[s.id] === p.id)).length : 0;
+  el.innerHTML = `
+    <div class="dept-h"><h3 class="nm"></h3><span><button type="button" class="kind" title="눌러서 구분 바꾸기">${esc(d.kind)}</button> <button type="button" class="kind del" title="조직 삭제">삭제</button></span></div>
+    <div class="meta"><span class="sc"></span>${d.kind !== '지원' ? ` · 실제 배정 ${assigned}곳` : ''}</div>
+    <div class="meta ds" style="margin-top:-4px"></div>
+    <div class="sec-t">담당자 <button type="button" class="addp">+ 추가</button></div>
+    <div class="pz"></div>
+    <div class="sec-t">역할과 책임 (R&amp;R) · ${d.rr.length}개 <button type="button" class="addr">+ 추가</button></div>
+    <ul class="rr"></ul>
+    <details class="kpi-d"><summary>월간 KPI · ${d.kpi.reduce((a, k) => a + k.pts, 0)}점 / 100점</summary>
+      <table class="kt"><tbody></tbody><tfoot><tr><td colspan="2">합계</td><td class="p"></td><td></td></tr></tfoot></table>
+      <button type="button" class="ghost addk" style="margin-top:6px;min-height:28px;padding:2px 10px">+ KPI 항목</button>
+    </details>`;
+  editable(el.querySelector('.nm'), () => d.name, v => d.name = v || d.name); el.querySelector('.nm').textContent = d.name;
+  editable(el.querySelector('.sc'), () => d.scope, v => d.scope = v); el.querySelector('.sc').textContent = d.scope || '범위 입력';
+  editable(el.querySelector('.ds'), () => d.desc, v => d.desc = v); el.querySelector('.ds').textContent = d.desc || '설명 입력';
+  el.querySelector('.kind:not(.del)').onclick = () => mutate(() => { const k = ['직영', '가맹', '지원']; d.kind = k[(k.indexOf(d.kind) + 1) % 3]; });
+  el.querySelector('.del').onclick = () => { if (confirm(`'${d.name}' 조직을 삭제할까요? 소속 담당자는 '소속 없음'으로 남습니다.`)) mutate(() => { ORG.depts.splice(di, 1); }); };
+  el.querySelector('.pz').replaceWith(peopleZone(d.id));
+  el.querySelector('.addp').onclick = () => editPerson({id: '', name: '', role: '담당', dept: d.id, note: ''});
+  // R&R
+  const ul = el.querySelector('.rr');
+  const catOrder = ORG.cats.map(c => c[0]);
+  const shown = d.rr.slice().sort((a, b) => catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat));
+  let lastCat = null;
+  shown.forEach(r => {
+    if (r.cat !== lastCat) { lastCat = r.cat; const h = document.createElement('li'); h.className = 'rr-cat'; h.innerHTML = `<span class="catdot cat-${esc(r.cat)}"></span>${esc(catName(r.cat))}`; ul.appendChild(h); }
+    const li = document.createElement('li');
+    li.className = 'it'; li.dataset.id = r.id;
+    li.innerHTML = `<span class="h" title="끌어서 옮기기">⠿</span><span class="t"></span>${can('org.edit') ? `<select class="catsel" aria-label="대분류">${ORG.cats.map(c => `<option value="${esc(c[0])}"${c[0] === r.cat ? ' selected' : ''}>${esc(c[1])}</option>`).join('')}</select>` : ''}<button type="button" class="x" title="삭제" aria-label="항목 삭제">×</button>`;
+    const t = li.querySelector('.t'); t.textContent = r.text;
+    editable(t, () => r.text, v => { if (v) r.text = v; });
+    const cs = li.querySelector('.catsel'); if (cs) cs.onchange = () => mutate(() => { r.cat = cs.value; });
+    li.querySelector('.x').onclick = () => mutate(() => { d.rr = d.rr.filter(x => x.id !== r.id); });
+    // 손잡이(⠿)를 잡았을 때만 끌리게 해서, 글자를 고칠 때 드래그가 걸리지 않게 한다
+    draggable(li, {k: 'r', id: r.id, from: d.id});
+    li.draggable = false;
+    li.querySelector('.h').addEventListener('mousedown', () => li.draggable = true);
+    li.addEventListener('dragend', () => li.draggable = false);
+    li.addEventListener('mouseup', () => li.draggable = false);
+    ul.appendChild(li);
+  });
+  if (!d.rr.length) ul.innerHTML = '<li class="hint">R&amp;R 항목을 여기로 끌어 놓거나 + 추가</li>';
+  dz(ul, ['r'], (dd, idx) => mutate(() => {
+    // 놓은 자리 바로 아래 항목의 대분류를 따른다
+    const items = [...ul.querySelectorAll('li.it')], target = idx >= 0 ? items[idx] : null;
+    const src = ORG.depts.find(x => x.id === dd.from); const item = src.rr.find(x => x.id === dd.id);
+    if (!item || (target && target.dataset.id === item.id)) return;
+    src.rr.splice(src.rr.indexOf(item), 1);
+    const tgt = target ? d.rr.find(x => x.id === target.dataset.id) : null;
+    if (tgt) { item.cat = tgt.cat; d.rr.splice(d.rr.indexOf(tgt), 0, item); } else d.rr.push(item);
+    if (src !== d) toast(`'${item.text.slice(0, 20)}' → ${d.name} · ${catName(item.cat)}`);
+  }), 'li.it');
+  el.querySelector('.addr').onclick = () => {
+    const r = {id: uid('r'), text: '새 항목', cat: 'ops'};
+    mutate(() => d.rr.push(r));
+    const t = [...document.querySelectorAll('.rr .t')].find(x => x.closest('.dept') && x.textContent === '새 항목');
+    if (t) { t.focus(); document.getSelection().selectAllChildren(t); }
+  };
+  // KPI
+  const tb = el.querySelector('.kt tbody');
+  d.kpi.forEach(k => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="a"></td><td class="i"></td><td class="p"></td><td>${can('org.edit') ? `<select class="catsel kc" aria-label="대분류">${ORG.cats.map(c => `<option value="${esc(c[0])}"${c[0] === k.cat ? ' selected' : ''}>${esc(c[1])}</option>`).join('')}</select><button type="button" class="x" style="visibility:visible">×</button>` : `<span class="hint">${esc(catName(k.cat))}</span>`}</td>`;
+    const [a, i, p] = tr.querySelectorAll('td');
+    const kc = tr.querySelector('.kc'); if (kc) kc.onchange = () => mutate(() => { k.cat = kc.value; });
+    a.textContent = k.area; i.textContent = k.item; p.textContent = k.pts;
+    editable(a, () => k.area, v => k.area = v);
+    editable(i, () => k.item, v => k.item = v);
+    editable(p, () => String(k.pts), v => { k.pts = Math.max(0, parseInt(v, 10) || 0); setTimeout(renderAll); });
+    const kx = tr.querySelector('.x'); if (kx) kx.onclick = () => mutate(() => { d.kpi = d.kpi.filter(x => x.id !== k.id); });
+    tb.appendChild(tr);
+  });
+  if (!d.kpi.length) tb.innerHTML = '<tr><td colspan="4" class="hint">운영안에 이 조직의 KPI 항목이 비어 있습니다. + KPI 항목으로 추가하세요.</td></tr>';
+  const sum = d.kpi.reduce((a, k) => a + k.pts, 0);
+  const sc = el.querySelector('tfoot .p'); sc.textContent = sum; if (sum !== 100) { sc.classList.add('sum-bad'); sc.title = '합계가 100점이 아닙니다'; }
+  el.querySelector('.addk').onclick = () => { mutate(() => d.kpi.push({id: uid('k'), area: '새 영역', item: '평가 항목', pts: 0})); };
+  const det = el.querySelector('details'); det.open = !!openKpi[d.id]; det.ontoggle = () => openKpi[d.id] = det.open;
+  return el;
+}
+const openKpi = {};
+['title', 'goal'].forEach(k => { const el = k === 'title' ? $('#orgTitle') : $('#orgGoal'); editable(el, () => ORG[k] || '', v => ORG[k] = v); });
+$('#addDept').onclick = () => mutate(() => ORG.depts.push({id: uid('d'), name: '새 조직', kind: '지원', scope: '', desc: '', rr: [], kpi: []}));
+$('#addPerson').onclick = () => editPerson({id: '', name: '', role: '담당', dept: ORG.depts[0]?.id || 'hq', note: ''});
+$('#printOrg').onclick = () => { document.querySelectorAll('details.kpi-d').forEach(d => d.open = true); window.print(); };
+$('#exportOrg').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(ORG, null, 1)], {type: 'application/json'}));
+  a.download = `운영본부_조직RR_${new Date().toLocaleDateString('sv')}.json`; a.click();
+};
+
+function editPerson(p){
+  const isNew = !p.id;
+  const f = $('#dlgForm');
+  const opts = [['hq', '본부'], ...ORG.depts.map(d => [d.id, d.name])].map(([v, n]) => `<option value="${esc(v)}"${v === p.dept ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  f.innerHTML = `<h3>${isNew ? '담당자 추가' : '담당자 수정'}</h3>
+    <label for="pn">이름</label><input id="pn" type="text" value="${esc(p.name)}" required>
+    <label for="pr">직책·역할</label><input id="pr" type="text" value="${esc(p.role)}" placeholder="팀장, 담당, 운영 책임 …">
+    <label for="pd">소속 조직</label><select id="pd">${opts}</select>
+    <label for="pno">메모</label><input id="pno" type="text" value="${esc(p.note)}" placeholder="예: 영남권 5개점">
+    <div class="btns">${isNew ? '<span></span>' : '<button type="button" class="danger" id="pdel">삭제</button>'}<div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok" id="pok">저장</button></div></div>`;
+  const dlg = $('#dlg');
+  f.onsubmit = e => {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    const v = {name: $('#pn').value.trim(), role: $('#pr').value.trim(), dept: $('#pd').value, note: $('#pno').value.trim()};
+    if (!v.name) { e.preventDefault(); return; }
+    mutate(() => { if (isNew) ORG.people.push({id: uid('p'), ...v}); else Object.assign(ORG.people.find(x => x.id === p.id), v); });
+  };
+  const del = $('#pdel'); if (del) del.onclick = () => { dlg.close(); delPerson(p); };
+  dlg.showModal(); $('#pn').focus();
+}
+
+/* ================= 매장 배정 ================= */
+const sel = new Set();
+let aType = '직영';
+document.querySelectorAll('#aType button').forEach(b => b.onclick = () => { aType = b.dataset.v; sel.clear(); document.querySelectorAll('#aType button').forEach(x => x.classList.toggle('on', x === b)); renderBoard(); });
+$('#aSearch').oninput = () => renderBoard();
+function candidates(type){
+  const ds = ORG.depts.filter(d => d.kind === type).map(d => d.id);
+  return ORG.people.filter(p => ds.includes(p.dept)).sort((a, b) => ds.indexOf(a.dept) - ds.indexOf(b.dept));
+}
+function renderBoard(){
+  const board = $('#board'); board.innerHTML = '';
+  if (!DATA) { board.innerHTML = '<div class="empty">매장 목록은 데이터를 한 번 갱신해야 나타납니다(데이터 연결 탭).</div>'; return; }
+  const q = $('#aSearch').value.trim();
+  const people = candidates(aType);
+  const stores = DATA.stores.filter(s => s.type === aType && s.status !== '폐점');
+  const cm = DATA.cur;
+  const cols = [{id: '', name: '미배정', sub: '아직 담당자가 없는 매장'}, ...people.map(p => ({id: p.id, name: p.name, sub: `${deptName(p.dept)} · ${p.role}${p.note ? ' · ' + p.note : ''}`}))];
+  $('#aHint').textContent = `${aType} ${stores.length}곳 · 배정 ${stores.filter(s => people.some(p => p.id === ORG.assign[s.id])).length}곳`;
+  $('#aPrev').classList.toggle('hidden', aType !== '가맹');
+  for (const c of cols) {
+    const mine = stores.filter(s => (people.some(p => p.id === ORG.assign[s.id]) ? ORG.assign[s.id] : '') === c.id);
+    const sales = mine.reduce((a, s) => a + ((s.sales[cm] || [])[1] || 0), 0);
+    const col = document.createElement('div'); col.className = 'col';
+    col.innerHTML = `<div class="col-h"><b>${esc(c.name)}</b> <span class="hint">${mine.length}곳 · ${eok(sales)}원</span><div class="s">${esc(c.sub)}</div></div><div class="col-b"></div>`;
+    const body = col.querySelector('.col-b');
+    mine.filter(s => !q || (s.name + s.region + s.gu + (s.prevMgr || '')).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'ko')).forEach(s => {
+      const card = document.createElement('div'); card.className = 'scard' + (sel.has(s.id) ? ' sel' : '');
+      const sv = (s.sales[cm] || [])[1];
+      card.innerHTML = `<input type="checkbox" ${sel.has(s.id) ? 'checked' : ''} aria-label="${esc(s.name)} 선택"><span class="nm">${esc(s.name)}${s.risk ? ' <span class="tag crit">' + esc(s.risk) + '</span>' : ''}${s.status !== '운영' ? ' <span class="tag warn">' + esc(s.status) + '</span>' : ''}</span>
+        <span class="mt">${esc([s.region, s.gu].filter(Boolean).join(' '))}${sv ? ' · 이번 달 ' + eok(sv) : ''}${s.prevMgr ? ' · 11월 담당 ' + esc(s.prevMgr) : ''}</span>`;
+      card.querySelector('input').onchange = e => { e.target.checked ? sel.add(s.id) : sel.delete(s.id); card.classList.toggle('sel', e.target.checked); bulkBar(); };
+      draggable(card, {k: 's', id: s.id});
+      body.appendChild(card);
+    });
+    dz(body, ['s'], d => {
+      const ids = sel.has(d.id) ? [...sel] : [d.id];
+      mutate(() => ids.forEach(id => { if (c.id) ORG.assign[id] = c.id; else delete ORG.assign[id]; }));
+      toast(`${ids.length}곳 → ${c.name}`); sel.clear(); bulkBar();
+    });
+    board.appendChild(col);
+  }
+  $('#bulkTo').innerHTML = cols.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  bulkBar();
+}
+function bulkBar(){ $('#bulk').classList.toggle('hidden', !sel.size); $('#bulkN').textContent = `${sel.size}곳 선택 →`; }
+$('#bulkGo').onclick = () => { const to = $('#bulkTo').value; const n = sel.size; mutate(() => sel.forEach(id => { if (to) ORG.assign[id] = to; else delete ORG.assign[id]; })); sel.clear(); toast(`${n}곳을 옮겼습니다`); renderBoard(); };
+$('#bulkClear').onclick = () => { sel.clear(); renderBoard(); };
+$('#aPrev').onclick = () => {
+  const people = candidates('가맹'); let n = 0; const miss = new Set();
+  mutate(() => DATA.stores.filter(s => s.type === '가맹' && s.prevMgr && !ORG.assign[s.id]).forEach(s => {
+    const p = people.find(p => p.name.startsWith(s.prevMgr) || s.prevMgr.startsWith(p.name));
+    if (p) { ORG.assign[s.id] = p.id; n++; } else miss.add(s.prevMgr);
+  }));
+  toast(`${n}곳 채움${miss.size ? ` · 가맹운영팀에 없는 11월 담당(${[...miss].join(', ')}) 매장은 미배정으로 둠` : ''}`);
+};
+function applyDraft(){
+  // 처음 한 번: 운영안 기준 초안 배정 (영남권 직영 → 제인, 11월 로건 담당 가맹 → 로건)
+  if (ORG.draftApplied || !DATA) return;
+  const jane = ORG.people.find(p => p.name.startsWith('제인')), logan = ORG.people.find(p => p.name === '로건');
+  DATA.stores.forEach(s => {
+    if (ORG.assign[s.id]) return;
+    if (s.type === '직영' && jane && /부산|대구|울산|경남|경북|영남/.test(s.region)) ORG.assign[s.id] = jane.id;
+    if (s.type === '가맹' && logan && s.prevMgr === '로건') ORG.assign[s.id] = logan.id;
+  });
+  ORG.draftApplied = true;
+  scheduleSave();
+}
+
+/* ================= 대시보드 ================= */
+let cTrend = null, sortKey = 'sil', sortDir = -1;
+['#fMonth', '#fType', '#fDept', '#fPerson'].forEach(s => $(s).onchange = () => { if (s === '#fDept') $('#fPerson').value = ''; renderDash(); });
+$('#fSearch').oninput = () => renderDash();
+function storeRows(month){
+  const ms = DATA.months, i = ms.indexOf(month), pm = i > 0 ? ms[i - 1] : null;
+  return DATA.stores.map(s => {
+    const a = s.sales[month] || [0, 0, 0, 0], b = (pm && s.sales[pm]) || [0, 0, 0, 0];
+    const pid = ORG.assign[s.id] || '', did = pid ? deptOf(pid) : '';
+    const fg = s.fg[month] || 0, pfg = (pm && s.fg[pm]) || 0;
+    return {s, id: s.id, name: s.name, type: s.type, region: s.region, gu: s.gu, status: s.status, pid, did,
+      person: personName(pid), dept: did ? deptName(did) : '', sil: a[1], ga: a[2], days: a[3], avg: a[3] ? a[1] / a[3] : null,
+      pavg: b[3] ? b[1] / b[3] : null, psil: b[1], fg, pfg, ratio: a[2] ? fg / a[2] : null};
+  }).map(r => (r.chg = r.avg != null && r.pavg ? r.avg / r.pavg - 1 : null, r));
+}
+function filtered(rows){
+  const t = $('#fType').value, d = $('#fDept').value, p = $('#fPerson').value;
+  return rows.filter(r => (!t || r.type === t) && (!d || (d === '-' ? !r.did : r.did === d)) && (!p || r.pid === p));
+}
+function risks(r, med, isCur){
+  const out = [];
+  if (r.status === '장기휴무') out.push(['warn', '장기휴무']);
+  if (r.s.risk) out.push(['crit', r.s.risk]);
+  if (r.status === '운영' && !r.sil && (!isCur || DATA.curDay > 3)) out.push(['crit', '매출 없음']);
+  if (r.chg != null && r.chg <= -0.15) out.push(['crit', `일평균 ${pct(r.chg, 0)}`]);
+  if (r.type === '가맹' && r.sil && (!isCur || DATA.curDay >= 7)) {
+    if (!r.fg) out.push(['warn', '동원 배송 없음']);
+    else if (med && r.ratio < med / 2) out.push(['warn', `사입 비율 ${pct(r.ratio)}`]);
+  }
+  return out;
+}
+function sum(rows, k){ return rows.reduce((a, r) => a + (r[k] || 0), 0); }
+function renderDash(){
+  if (!DATA && booting) return;
+  if (!DATA) { $('#dashEmpty').classList.remove('hidden'); $('#dashBody').classList.add('hidden'); return; }
+  $('#dashEmpty').classList.add('hidden'); $('#dashBody').classList.remove('hidden');
+  // 필터 목록
+  const fm = $('#fMonth');
+  if (!fm.options.length) { fm.innerHTML = DATA.months.slice().reverse().map(m => `<option value="${m}">${m}${m === DATA.cur ? ` (1~${DATA.curDay}일)` : ''}</option>`).join(''); }
+  const fd = $('#fDept'), dv = fd.value;
+  fd.innerHTML = '<option value="">전체 조직</option>' + ORG.depts.filter(d => d.kind !== '지원').map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('') + '<option value="-">미배정</option>';
+  fd.value = dv;
+  const fp = $('#fPerson'), pv = fp.value;
+  fp.innerHTML = '<option value="">전체 담당자</option>' + ORG.people.filter(p => (!fd.value || fd.value === '-' ? true : p.dept === fd.value) && Object.values(ORG.assign).includes(p.id)).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  fp.value = pv;
+  $('#dataStamp').textContent = `데이터 ${DATA.generated} 기준 · 매장 기준표 ${DATA.excel}`;
+  const month = fm.value, isCur = month === DATA.cur;
+  const all = storeRows(month);
+  const rows = filtered(all);
+  const op = rows.filter(r => r.sil);
+  const D = op.filter(r => r.type === '직영'), F = op.filter(r => r.type === '가맹');
+  const avg = rs => { const d = sum(rs, 'days'); return d ? sum(rs, 'sil') / d : null; };
+  const pavg = rs => { const d = rs.reduce((a, r) => a + (r.pavg ? (r.s.sales[DATA.months[DATA.months.indexOf(month) - 1]] || [0, 0, 0, 0])[3] : 0), 0); return d ? rs.reduce((a, r) => a + (r.pavg ? r.psil : 0), 0) / d : null; };
+  const chgOf = rs => { const a = avg(rs.filter(r => r.pavg)), b = pavg(rs); return a && b ? a / b - 1 : null; };
+  const medF = median(all.filter(r => r.type === '가맹' && r.sil && r.fg).map(r => r.ratio));
+  const riskRows = rows.map(r => ({r, k: risks(r, medF, isCur)})).filter(x => x.k.length);
+  const dk = (ORG.depts.find(d => d.id === $('#fDept').value) || {}).kind;
+  const t = $('#fType').value || (['직영', '가맹'].includes(dk) ? dk : '');
+  const card =(lab, val, sub) => `<div class="kpi"><div class="lab">${lab}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  const per = isCur ? `${month} 1~${DATA.curDay}일` : month;
+  $('#kpis').innerHTML = [
+    card(`매출 (실매출, ${per})`, eok(sum(op, 'sil')) + '원', `직영 ${eok(sum(D, 'sil'))} · 가맹 ${eok(sum(F, 'sil'))} · ${op.length}곳`),
+    card('점포당 일평균 매출', eok(avg(op)) + '원', `전월 대비 ${delta(chgOf(op))}`),
+    card('동원 배송 (VAT 별도)', eok(sum(op, 'fg')) + '원', `직영 ${eok(sum(D, 'fg'))} · 가맹 ${eok(sum(F, 'fg'))}`),
+    t !== '가맹' ? card('직영 식재료율 (동원 기준)', pct(sum(D, 'fg') / sum(D, 'ga')), '동원 배송 ÷ 매출 가액(VAT 제외)') : '',
+    t !== '직영' ? card('가맹 사입 비율 (동원 기준)', pct(sum(F, 'fg') / sum(F, 'ga')), `가맹 매장 중앙값 ${pct(medF)}`) : '',
+    card('주의 매장', riskRows.length + '곳', '아래 목록 참고'),
+  ].join('');
+  // 추이
+  const ms = DATA.months;
+  const tot = (type, m) => filtered(storeRows(m)).filter(r => r.type === type).reduce((a, r) => a + r.sil, 0);
+  const sets = [['직영', css('--c1')], ['가맹', css('--c2')]].filter(([ty]) => !t || t === ty);
+  $('#trendLegend').innerHTML = sets.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+  $('#trendDesc').textContent = `실매출 합계(VAT 포함). ${DATA.cur}은 1~${DATA.curDay}일까지라 옅게 표시했습니다.`;
+  if (cTrend) cTrend.destroy();
+  cTrend = new Chart($('#cTrend'), {type: 'bar',
+    data: {labels: ms.map(m => m === DATA.cur ? `${m.slice(5)}월(진행)` : `${m.slice(5)}월`),
+      datasets: sets.map(([n, c]) => ({label: n, data: ms.map(m => tot(n, m)), backgroundColor: ms.map(m => m === DATA.cur ? c + '66' : c), borderRadius: 4, maxBarThickness: 34}))},
+    options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => ` ${c.dataset.label} ${won(c.raw)}원`}}},
+      scales: {x: {grid: {display: false}, ticks: {color: css('--ink2')}}, y: {beginAtZero: true, grid: {color: css('--grid')}, border: {display: false}, ticks: {color: css('--ink3'), callback: v => eok(v)}}}}});
+  // 담당자별
+  const groups = [];
+  ORG.depts.filter(d => d.kind !== '지원').forEach(d => {
+    const rs = op.filter(r => r.did === d.id); if (!rs.length) return;
+    groups.push({g: true, name: d.name, rs});
+    ORG.people.filter(p => p.dept === d.id).forEach(p => { const x = rs.filter(r => r.pid === p.id); if (x.length) groups.push({name: p.name, rs: x}); });
+  });
+  const un = op.filter(r => !r.did); if (un.length) groups.push({g: true, name: '미배정', rs: un});
+  const maxS = Math.max(1, ...groups.filter(x => !x.g).map(x => sum(x.rs, 'sil')), ...groups.filter(x => x.g).map(x => sum(x.rs, 'sil')));
+  $('#tPeople').innerHTML = `<thead><tr><th class="l">조직 / 담당자</th><th>매장</th><th>매출</th><th>일평균 증감</th><th>동원 배송</th><th>비율</th><th>주의</th></tr></thead><tbody>` +
+    groups.map(x => { const sl = sum(x.rs, 'sil'); const rk = x.rs.filter(r => riskRows.some(y => y.r === r)).length;
+      return `<tr class="${x.g ? 'grp' : ''}"><td class="l">${x.g ? '' : '　'}${esc(x.name)}</td><td>${x.rs.length}</td><td>${eok(sl)}<span class="bar" style="width:${Math.round(sl / maxS * 60)}px"></span></td><td>${delta(chgOf(x.rs))}</td><td>${eok(sum(x.rs, 'fg'))}</td><td>${pct(sum(x.rs, 'fg') / sum(x.rs, 'ga'))}</td><td>${rk ? `<span class="tag crit">${rk}</span>` : ''}</td></tr>`; }).join('') + '</tbody>';
+  // 주의 매장
+  $('#riskCount').textContent = riskRows.length + '곳';
+  $('#riskList').innerHTML = riskRows.sort((a, b) => b.k.filter(k => k[0] === 'crit').length - a.k.filter(k => k[0] === 'crit').length).map(({r, k}) =>
+    `<div class="risk"><b>${esc(r.name)}</b> <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span><div class="who">${esc(r.person || '미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${r.sil ? eok(r.sil) + '원' : '매출 없음'}</div>${k.map(([c, txt]) => `<span class="tag ${c}">${esc(txt)}</span>`).join('')}</div>`).join('') || '<span class="hint">해당 매장이 없습니다.</span>';
+  // 상세표
+  const q = $('#fSearch').value.trim();
+  const list = rows.filter(r => !q || (r.name + r.region + r.gu + r.person).includes(q)).sort((a, b) => { const x = a[sortKey], y = b[sortKey]; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  const cols = [['name', '매장', 'l'], ['person', '담당', 'l'], ['dept', '조직', 'l'], ['region', '지역', 'l'], ['sil', '매출'], ['days', '영업일'], ['avg', '일평균'], ['chg', '전월 대비'], ['fg', '동원 배송'], ['ratio', '비율'], ['flag', '상태', 'l']];
+  $('#tStores').innerHTML = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c || ''}" data-k="${k}">${n}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>` +
+    list.map(r => { const k = risks(r, medF, isCur);
+      return `<tr><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
+  $('#tStores').querySelectorAll('th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (k === 'flag') return; sortDir = sortKey === k ? -sortDir : (cols.find(c => c[0] === k)[2] ? 1 : -1); sortKey = k; renderDash(); });
+}
+
+/* ================= 데이터 연결 ================= */
+let poll = null;
+let AGENT = null;
+const ago = s => s ? (Date.now() - new Date(String(s).replace(' ', 'T')).getTime()) / 1000 : 1e9;
+async function refreshStatus(){
+  let st = {state: 'idle', msg: '아직 갱신한 적이 없습니다'}, job = null;
+  try {
+    (await selAll('portal_meta', 'key, doc', b => b.in('key', ['refresh_status', 'agent']))).forEach(m => { if (m.key === 'refresh_status') st = m.doc; if (m.key === 'agent') AGENT = m.doc; });
+    if (can('data.refresh')) { const {data} = await SBC.from('portal_jobs').select('*').order('id', {ascending: false}).limit(1); job = data && data[0]; }
+  } catch (e) { st = {state: 'error', msg: e.message}; }
+  const alive = AGENT && ago(AGENT.heartbeat) < 180;
+  if (job && job.status === 'queued') st = {...st, state: 'running', steps: [], msg: alive ? '수집 PC가 요청을 가져가는 중…' : '수집 PC가 꺼져 있어 기다리는 중 — 수집 PC에서 수집PC_실행.bat 을 켜 주세요'};
+  else if (job && job.status === 'running' && st.state !== 'running') st = {...st, state: 'running'};
+  if (st.state === 'running' && ago(st.at) > 300 && !(job && job.status === 'queued')) st = {...st, state: 'error', msg: '이전 갱신이 끝나지 않고 멈췄습니다. 다시 갱신하세요'};
+  $('#refreshMsg').textContent = `${st.msg || ''}${st.at ? ' · ' + st.at.slice(11) : ''}`;
+  document.querySelectorAll('.btn-refresh').forEach(b => { b.disabled = st.state === 'running'; b.textContent = st.state === 'running' ? '갱신 중…' : b.dataset.label; });
+  if ($('#dlgRefresh').open) drawRefresh(st);
+  if (st.state === 'running') { if (!poll) poll = setInterval(refreshStatus, 2000); }
+  else if (poll) { clearInterval(poll); poll = null;
+    if (st.state === 'done') { await loadData(); toast('데이터를 새로 받았습니다'); setTimeout(() => $('#dlgRefresh').close(), 1200); } }
+}
+async function startRefresh(){
+  drawRefresh({state: 'running', msg: '갱신을 시작합니다', steps: []});
+  $('#dlgRefresh').showModal();
+  try { await rpc('portal_request_refresh', {}); } catch (e) { toast(e.message); }
+  refreshStatus();
+}
+$('#btnRefresh').onclick = startRefresh;
+$('#btnRefresh').classList.add('btn-refresh'); $('#btnRefresh').dataset.label = '지금 갱신';
+{ const b = document.createElement('button'); b.type = 'button'; b.className = 'ghost btn-refresh'; b.dataset.label = '↻ 데이터 갱신'; b.textContent = b.dataset.label; b.onclick = startRefresh; $('#tab-dash .filters').appendChild(b); }
+async function renderData(){
+  refreshStatus();
+  renderMap();
+  const f = $('#facts');
+  if (!DATA) { f.innerHTML = '<dt>상태</dt><dd>아직 갱신 전</dd>'; $('#unmatched').innerHTML = ''; return; }
+  const S = DATA.stores, cnt = (t, st) => S.filter(s => s.type === t && s.status === st).length;
+  f.innerHTML = `<dt>마지막 갱신</dt><dd>${esc(DATA.generated)}</dd><dt>매장 기준표</dt><dd>${esc(DATA.excel)}</dd><dt>기간</dt><dd>${DATA.months[0]} ~ ${DATA.cur} (1~${DATA.curDay}일)</dd>
+    <dt>직영</dt><dd>${cnt('직영', '운영')}곳</dd><dt>가맹</dt><dd>운영 ${cnt('가맹', '운영')}곳 · 장기휴무 ${cnt('가맹', '장기휴무')}곳</dd>
+    <dt>OKPOS 연결</dt><dd>${S.filter(s => Object.keys(s.sales).length).length}곳</dd><dt>동원 연결</dt><dd>${S.filter(s => s.fgCode).length}곳</dd>`;
+  const U = DATA.unmatched, mrows = await selAll('portal_mapping', 'kind, store_id, value').catch(() => []);
+  const map = Object.fromEntries(mrows.filter(r => r.kind === 'fg').map(r => [r.store_id, r.value]));
+  const okmap = Object.fromEntries(mrows.filter(r => r.kind === 'okpos').map(r => [r.store_id, r.value]));
+  const setMap = async (kind, sid, value) => {
+    const {error} = value ? await SBC.from('portal_mapping').upsert({kind, store_id: sid, value}) : await SBC.from('portal_mapping').delete().eq('kind', kind).eq('store_id', sid);
+    if (error) throw new Error(error.message);
+  };
+  const okOnly = (U.okposOnly || []).map(x => typeof x === 'string' ? {code: x, name: '', last: '', sil: 0} : x);
+  const okOpts = '<option value="">— OKPOS 매장 선택 —</option>' + okOnly.map(u => `<option value="${esc(u.code)}">${esc(u.name || '(이름 없음)')} · ${esc(u.code)}${u.last ? ' · ' + esc(u.last) : ''}</option>`).join('');
+  const byName = S.filter(s => (s.okMatch || '').includes('매장명'));
+  const manualOk = S.filter(s => s.okMatch === '직접 지정');
+  const noOk = S.filter(s => s.status === '운영' && !Object.keys(s.sales).length);
+  const fgOpts = '<option value="">— 푸드가이드 사업장 선택 —</option>' + U.fgOnly.map(u => `<option value="${esc(u.code)}">${esc(u.name)}</option>`).join('');
+  const noFg = S.filter(s => s.status === '운영' && !s.fgCode);
+  $('#unmatched').innerHTML = `<div class="um">
+    <div><h4>동원(푸드가이드) 연결 없음 · ${noFg.length}곳</h4>${noFg.map(s => `<div class="row"><span>${esc(s.name)} <span class="tag ${s.type === '직영' ? 'd' : 'f'}">${s.type}</span></span><select data-id="${esc(s.id)}">${fgOpts}</select></div>`).join('') || '<span class="hint">없음</span>'}</div>
+    <div><h4>OKPOS 매출 없음 · ${noOk.length}곳</h4>${noOk.map(s => `<div class="row"><span>${esc(s.name)} <span class="tag ${s.type === '직영' ? 'd' : 'f'}">${s.type}</span><br><span class="hint">${s.code ? '엑셀 코드 ' + esc(s.code) + ' 매출 없음' : 'OKPOS 코드 없음'}</span></span><select data-ok="${esc(s.id)}">${okOpts}</select></div>`).join('') || '<span class="hint">없음</span>'}</div>
+    <div><h4>매출조회 매장명으로 연결 · ${byName.length}곳</h4><p class="desc">엑셀에 코드가 없거나 양도양수로 코드가 바뀐 매장을 OKPOS 매출조회의 매장명으로 찾아 붙였습니다. 코드가 둘이면 달마다 합칩니다.</p>${byName.map(s => `<div class="row"><span>${esc(s.name)}</span><span class="hint">${s.okCodes.map((c, i) => esc(c) + (s.okNames[i] ? ' ' + esc(s.okNames[i]) : '')).join(' + ')}</span></div>`).join('') || '<span class="hint">없음</span>'}
+      ${manualOk.length ? `<h4 style="margin-top:12px">직접 지정 · ${manualOk.length}곳</h4>` + manualOk.map(s => `<div class="row"><span>${esc(s.name)}</span><span class="hint">${s.okCodes.map(esc).join(' + ')} <button type="button" class="ghost" data-unok="${esc(s.id)}" style="min-height:26px;padding:0 8px">해제</button></span></div>`).join('') : ''}</div>
+    <div><h4>엑셀 매장과 연결 안 된 OKPOS 매장 · ${okOnly.length}개</h4><p class="desc">폐점했거나 엑셀에 없는 매장입니다. 최근 매출이 있는 순.</p>${okOnly.map(u => `<div class="row"><span>${esc(u.name || '(이름 없음)')}</span><span class="hint">${esc(u.code)} · ${esc(u.last)}</span></div>`).join('') || '<span class="hint">없음</span>'}</div>
+  </div>`;
+  $('#unmatched').querySelectorAll('select[data-ok]').forEach(s => s.onchange = async () => {
+    if (!s.value) return;
+    try { await setMap('okpos', s.dataset.ok, [s.value]); toast('연결했습니다. 지금 갱신을 누르면 반영됩니다'); } catch (e) { toast(e.message); }
+  });
+  $('#unmatched').querySelectorAll('button[data-unok]').forEach(b => b.onclick = async () => {
+    try { await setMap('okpos', b.dataset.unok, null); toast('해제했습니다. 지금 갱신을 누르면 반영됩니다'); } catch (e) { toast(e.message); }
+  });
+  $('#unmatched').querySelectorAll('select[data-id]').forEach(s => { s.value = map[s.dataset.id] || ''; s.onchange = async () => { try { await setMap('fg', s.dataset.id, s.value || null); toast('저장했습니다. 다음 갱신 때 반영됩니다'); } catch (e) { toast(e.message); } }; });
+}
+
+/* ================= 평가 (팀 성적표·한눈판) ================= */
+const GR = () => (ORG.grades && ORG.grades.length ? ORG.grades : [[95, 'S', '최우수'], [90, 'A', '우수'], [80, 'B', '양호'], [70, 'C', '개선 필요'], [0, 'D', '집중 관리']]);
+const grade = s => GR().find(g => s >= g[0]) || GR()[GR().length - 1];
+const gcol = g => css('--g' + g);
+let orgView = 'home', evMonth = null, evTeam = null;
+document.querySelectorAll('#orgView button').forEach(b => b.onclick = () => setOrgView(b.dataset.v));
+function setOrgView(v){ orgView = v; document.querySelectorAll('#orgView button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); document.querySelectorAll('#tab-org .ov').forEach(x => x.classList.toggle('hidden', x.dataset.ov !== v)); renderOrgTab(); }
+function renderOrgTab(){
+  const em = $('#evMonth');
+  if (DATA && em.options.length !== DATA.months.length) { em.innerHTML = DATA.months.slice().reverse().map(m => `<option value="${m}">${m}${m === DATA.cur ? ' (진행 중)' : ''}</option>`).join(''); em.value = evMonth || DATA.cur; }
+  evMonth = em.value || (DATA && DATA.cur);
+  $('#evMonth').parentElement.classList.toggle('hidden', orgView === 'edit' || orgView === 'tasks');
+  if (orgView === 'edit') return renderOrg();
+  if (orgView === 'tasks') return renderTasks();
+  if (!DATA && booting) return;
+  if (!DATA) { $('#evDonuts').innerHTML = '<div class="empty">평가 자동 점수는 데이터를 한 번 갱신해야 계산됩니다(데이터 연결 탭).</div>'; return; }
+  if (orgView === 'home') renderEvHome(); else renderEvTeam();
+}
+$('#evMonth').onchange = () => { evMonth = $('#evMonth').value; renderOrgTab(); };
+$('#goTasks').onclick = () => setOrgView('tasks');
+
+// 조직 매장 지표 (평가월 기준, 전월과 비교)
+function teamStats(dept, month, storeIds){
+  const ms = DATA.months, i = ms.indexOf(month), prev = ms[i - 1];
+  const pids = ORG.people.filter(p => p.dept === dept.id).map(p => p.id);
+  const st = DATA.stores.filter(s => s.status === '운영' && (storeIds ? storeIds.includes(s.id) : pids.includes(ORG.assign[s.id])));
+  const g = (s, m, k) => ((m && s.sales[m]) || [0, 0, 0, 0])[k];
+  const sum = f => st.reduce((a, s) => a + f(s), 0);
+  const both = s => g(s, month, 3) && g(s, prev, 3);
+  const days = sum(s => both(s) ? g(s, month, 3) : 0), pdays = sum(s => both(s) ? g(s, prev, 3) : 0);
+  const avg = days ? sum(s => both(s) ? g(s, month, 1) : 0) / days : null, pavg = pdays ? sum(s => both(s) ? g(s, prev, 1) : 0) / pdays : null;
+  const ga = sum(s => g(s, month, 2)), fg = sum(s => (s.fg || {})[month] || 0);
+  const span = month === DATA.cur ? DATA.curDay : new Date(+month.slice(0, 4), +month.slice(5), 0).getDate();
+  const active = st.filter(s => g(s, month, 1));
+  const openRate = active.length ? active.reduce((a, s) => a + Math.min(1, g(s, month, 3) / span), 0) / active.length : null;
+  const risky = st.filter(s => s.risk || (both(s) && (g(s, month, 1) / g(s, month, 3)) / (g(s, prev, 1) / g(s, prev, 3)) - 1 <= -0.15)).length;
+  return {n: st.length, ids: st.map(s => s.id), sales: sum(s => g(s, month, 1)), growth: avg && pavg ? avg / pavg - 1 : null, food: ga ? fg / ga : null, fg, ga, openRate, riskShare: st.length ? risky / st.length : null, risky};
+}
+// 입력·업로드 탭에 들어온 값으로 계산하는 KPI (팀 담당 매장 기준)
+function inputAgg(ds, month, ids){
+  const rows = ids.map(id => ((INPUTS[ds] || {})[month] || {})[id]).filter(Boolean);
+  const sum = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
+  return {n: rows.length, sum, rows};
+}
+function calcRule(k, dept, S, month){
+  if (!S || !S.n) return null;
+  const t = k.area + ' ' + k.item, ids = S.ids, band = (v, cuts) => { for (const [lim, f] of cuts) if (v <= lim) return f; return 0.4; };
+  const none = ds => ({f: null, ev: `입력·업로드 탭의 ‘${(DATASETS.find(d => d.id === ds) || {}).name}’ 값이 아직 없습니다`, ds});
+  let A;
+  if (/인건비/.test(t)) { A = inputAgg('labor', month, ids); if (!A.n) return none('labor');
+    const ga = DATA.stores.filter(s => ids.includes(s.id) && ((INPUTS.labor || {})[month] || {})[s.id]).reduce((a, s) => a + ((s.sales[month] || [])[2] || 0), 0);
+    const r = ga ? A.sum('labor') / ga : null; return r == null ? none('labor') : {f: band(r, [[0.22, 1], [0.25, 0.8], [0.28, 0.6]]), ev: `인건비율 ${pct(r)} (입력 ${A.n}곳)`, ds: 'labor'}; }
+  if (/매니저 입|퇴사율|안정화/.test(t)) { A = inputAgg('hr', month, ids); if (!A.n) return none('hr');
+    const r = A.sum('staff') ? (A.sum('left') + A.sum('mgrLeft')) / A.sum('staff') : 0; return {f: band(r, [[0, 1], [0.05, 0.8], [0.1, 0.6]]), ev: `퇴사율 ${pct(r)} (입력 ${A.n}곳)`, ds: 'hr'}; }
+  if (/채용|결원/.test(t)) { A = inputAgg('hr', month, ids); if (!A.n) return none('hr');
+    const r = A.sum('quota') ? Math.max(0, A.sum('quota') - A.sum('staff')) / A.sum('quota') : 0; return {f: band(r, [[0, 1], [0.05, 0.8], [0.1, 0.6]]), ev: `결원율 ${pct(r)} (입력 ${A.n}곳)`, ds: 'hr'}; }
+  if (/근태|지각|결근/.test(t)) { A = inputAgg('attend', month, ids); if (!A.n) return none('attend');
+    const r = (A.sum('late') + A.sum('absent') + A.sum('schedule')) / A.n; return {f: band(r, [[1, 1], [3, 0.8], [5, 0.6]]), ev: `매장당 근태 이상 ${r.toFixed(1)}건 (입력 ${A.n}곳)`, ds: 'attend'}; }
+  if (/QSC/.test(t)) { A = inputAgg('audit', month, ids); const q = A.rows.filter(r => r.qsc != null); if (!q.length) return none('audit');
+    const r = q.reduce((a, x) => a + +x.qsc, 0) / q.length / 100; return {f: Math.max(0, Math.min(1, r)), ev: `QSC 평균 ${(r * 100).toFixed(1)}점 (${q.length}곳)`, ds: 'audit'}; }
+  if (/감찰/.test(t)) { A = inputAgg('audit', month, ids); const q = A.rows.filter(r => r.audit != null); if (!q.length) return none('audit');
+    const r = q.reduce((a, x) => a + +x.audit, 0) / q.length / 100; return {f: Math.max(0, Math.min(1, r)), ev: `감찰 평균 ${(r * 100).toFixed(1)}점 (${q.length}곳)`, ds: 'audit'}; }
+  if (/VOC|고객 불만/.test(t)) { A = inputAgg('voc', month, ids); if (!A.n) return none('voc');
+    const r = A.sum('voc') / A.n; return {f: band(r, [[0.5, 1], [1, 0.8], [2, 0.6]]), ev: `매장당 불만 ${r.toFixed(1)}건 · 처리 ${A.sum('vocDone')}/${A.sum('voc')}`, ds: 'voc'}; }
+  if (/시설|A\/S/.test(t)) { A = inputAgg('facility', month, ids); if (!A.n) return none('facility');
+    const r = A.sum('asReq') ? A.sum('asDone') / A.sum('asReq') : 1; return {f: r >= 0.95 ? 1 : r >= 0.85 ? 0.8 : r >= 0.7 ? 0.6 : 0.4, ev: `A/S 기한 내 처리 ${pct(r)} (${A.sum('asDone')}/${A.sum('asReq')})`, ds: 'facility'}; }
+  if (/미수금/.test(t)) { A = inputAgg('ar', month, ids); if (!A.n) return none('ar');
+    const tot = A.sum('arBal') + A.sum('arCol'), r = tot ? A.sum('arCol') / tot : 1; return {f: r >= 0.9 ? 1 : r >= 0.7 ? 0.8 : r >= 0.5 ? 0.6 : 0.4, ev: `회수율 ${pct(r)} · 잔액 ${eok(A.sum('arBal'))}원`, ds: 'ar'}; }
+  if (/프로모션/.test(t)) { A = inputAgg('promo', month, ids); if (!A.n) return none('promo');
+    const r = A.rows.filter(x => +x.promo > 0).length / S.n; return {f: Math.min(1, r), ev: `프로모션 참여 ${pct(r)} (${S.n}곳 중)`, ds: 'promo'}; }
+  if (/LSM/.test(t)) { A = inputAgg('promo', month, ids); if (!A.n) return none('promo');
+    const r = A.rows.filter(x => +x.lsm > 0).length / S.n; return {f: Math.min(1, r * 2), ev: `LSM 실행 매장 ${pct(r)} (${S.n}곳 중)`, ds: 'promo'}; }
+  return null;
+}
+const frMedian = month => median(DATA.stores.filter(s => s.type === '가맹' && s.sales[month] && s.fg && s.fg[month]).map(s => s.fg[month] / s.sales[month][2]));
+// KPI 항목 → 데이터 출처 (연동 지도와 같은 표)
+const LINKS = [
+  [/매출 목표|매출 및 성장|가맹점 매출/, 'auto', 'OKPOS 월별종합', '성장률(점포당 일평균 전월 대비)은 자동. 목표 달성률은 매장별 월 목표를 넣으면 자동 계산'],
+  [/인건비/, 'calc', '입력·업로드: 인건비', '매장별 월 인건비를 넣거나 엑셀로 올리면 ÷ OKPOS 가액으로 비율·점수 자동'],
+  [/식재료율/, 'auto', '동원 푸드가이드 ÷ OKPOS 가액', '식재료율 자동. 로스는 입력(폐기 기록)'],
+  [/프로모션/, 'calc', '입력·업로드: 프로모션·LSM (OKPOS 상품별 판매로 연동 가능)', '참여 여부를 넣으면 참여율 자동. 프로모션 상품코드를 정하면 OKPOS에서 판매량까지 자동으로 받을 수 있음'],
+  [/매니저 입|채용|결원/, 'calc', '입력·업로드: 인사', '정원·현원·입사·퇴사를 넣으면 퇴사율·결원율 점수 자동'],
+  [/근태|지각/, 'calc', '입력·업로드: 근태', '지각·결근·근무표 미준수 건수를 넣으면 점수 자동'],
+  [/영업일|영업시간/, 'auto', 'OKPOS 영업일수', '영업일 준수는 자동. 영업시간은 OKPOS 시간대별 매출(첫·마지막 영수증)로 연동 가능'],
+  [/QSC|감찰|평가 결과/, 'calc', '입력·업로드: QSC·감찰 (운영감찰교육팀)', '감찰팀이 매장별 QSC·감찰 점수를 넣으면 해당 팀 점수 자동'],
+  [/VOC|고객 불만/, 'calc', '입력·업로드: VOC', '불만·처리 건수를 넣으면 점수 자동. 배달앱 리뷰 자동 수집은 별도 개발 필요'],
+  [/시설|A\/S/, 'calc', '입력·업로드: 시설 A/S', 'A/S 요청·기한 내 처리 건수를 넣으면 처리율 점수 자동'],
+  [/사입/, 'auto', '동원 푸드가이드 배송 ÷ OKPOS 매출', '사입 비율 자동. 필수 품목별 준수율은 푸드가이드 상품별 실적으로 연동 가능'],
+  [/핵심상품/, 'plan', 'OKPOS 매장상품별 판매', '핵심상품 코드 등록 → 매장별 판매량·목표 달성률 자동'],
+  [/폐점/, 'auto', 'OKPOS 매출 추이 + 엑셀 폐점위기', '일평균 15% 이상 하락·폐점위기 매장 비율 자동'],
+  [/LSM/, 'calc', '입력·업로드: 프로모션·LSM', 'LSM 실행 건수를 넣으면 실행 매장 비율 자동. 실행 전후 매출은 OKPOS로 비교 가능'],
+  [/미수금/, 'calc', '입력·업로드: 미수금 (회계 엑셀)', '매장별 미수 잔액·회수액을 올리면 회수율 점수 자동'],
+  [/행정업무|문서/, 'input', '업무 지시 보드', '지시 업무 처리 기한 준수율로 판단'],
+  [/POS|테이블오더|인터넷|통신/, 'input', '장애 접수 (업무 지시 보드)', '장애 건을 업무로 등록하면 처리 시간 확인'],
+  [/배달 플랫폼|렌탈|방역|경비|보안/, 'input', '계약·일정 대장', '계약 만료·일정 누락 건수'],
+  [/정보공개서|계약|가맹사업법|법적/, 'input', '계약·법무 대장', '등록·변경 기한 준수 여부'],
+  [/택시비|업무경비/, 'input', '법인카드·경비 엑셀', '매장별 경비 ÷ 매출'],
+];
+// 지금 데이터로 자동 점수를 낼 수 있는 항목 (프로모션·핵심상품·LSM은 상품코드 등록 전까지 입력)
+const isAutoKpi = k => { const t = k.area + ' ' + k.item; return !/프로모션|핵심상품|LSM/.test(t) && /매출|식재료|사입|영업일|영업시간|폐점/.test(t); };
+const linkOf = k => LINKS.find(([re]) => re.test(k.area + ' ' + k.item)) || [null, 'input', '포털 입력', ''];
+function autoRule(k, dept, S, month){
+  const t = k.area + ' ' + k.item, none = {f: null, ev: '배정 매장 없음 — 매장 배정 후 계산'};
+  if (dept.kind === '지원' || !isAutoKpi(k)) return null;
+  if (/매출/.test(t)) return S.growth == null ? none : {f: S.growth >= 0.05 ? 1 : S.growth >= 0 ? 0.85 : S.growth >= -0.05 ? 0.7 : S.growth >= -0.1 ? 0.5 : 0.3, ev: `일평균 전월 대비 ${S.growth >= 0 ? '+' : ''}${pct(S.growth)}`};
+  if (/식재료/.test(t)) return S.food == null ? none : {f: S.food <= 0.27 ? 1 : S.food <= 0.30 ? 0.8 : S.food <= 0.33 ? 0.6 : 0.4, ev: `식재료율 ${pct(S.food)} (동원 ÷ 가액)`};
+  if (/사입/.test(t)) { const m = frMedian(month); return S.food == null ? none : {f: S.food >= m ? 1 : S.food >= m * 0.8 ? 0.8 : S.food >= m * 0.6 ? 0.6 : 0.4, ev: `사입 비율 ${pct(S.food)} · 가맹 중앙값 ${pct(m)}`}; }
+  if (/영업일|영업시간/.test(t)) return S.openRate == null ? none : {f: S.openRate >= 0.97 ? 1 : S.openRate >= 0.93 ? 0.8 : S.openRate >= 0.9 ? 0.6 : 0.4, ev: `영업일 준수 ${pct(S.openRate)} (OKPOS)`};
+  if (/폐점/.test(t)) return S.riskShare == null ? none : {f: S.riskShare <= 0.05 ? 1 : S.riskShare <= 0.1 ? 0.8 : S.riskShare <= 0.2 ? 0.6 : 0.4, ev: `위험 매장 ${S.risky}곳 / ${S.n}곳`};
+  return null;
+}
+const SRC = {auto: ['s-auto', '자동'], calc: ['s-calc', '입력값 자동'], plan: ['s-input', '입력'], input: ['s-input', '입력'], audit: ['s-audit', '감찰']};
+const scoreBox = (m, did) => ((ORG.scores[m] = ORG.scores[m] || {})[did] = ORG.scores[m][did] || {v: {}, note: '', locked: false});
+const peekBox = (m, did) => (ORG.scores[m] || {})[did] || {v: {}, note: '', locked: false};
+function scoreTeam(d, month){
+  const S = d.kind === '지원' ? null : teamStats(d, month), box = peekBox(month, d.id);
+  const items = d.kpi.map(k => {
+    const ar = S ? (autoRule(k, d, S, month) || calcRule(k, d, S, month)) : null, L = linkOf(k);
+    const src = ar ? (ar.ds ? 'calc' : 'auto') : L[1];
+    const auto = ar && ar.f != null ? Math.round(ar.f * k.pts * 2) / 2 : null;
+    const saved = box.v[k.id];
+    const fin = saved != null ? saved : (src === 'auto' || src === 'calc' ? auto : null);
+    return {...k, src, auto, fin, saved: saved != null, ev: ar ? ar.ev : `${L[2]}${saved == null ? ' · 미입력' : ''}`};
+  });
+  const unscored = d.kind !== '지원' && !S.n;
+  const got = items.filter(x => x.fin != null), max = got.reduce((a, x) => a + x.pts, 0);
+  const total = !unscored && max ? got.reduce((a, x) => a + x.fin, 0) / max * 100 : null;
+  return {S, items, total, unscored, missing: items.length - got.length, box};
+}
+function ring(score, size = 96){
+  const r = size / 2 - 8, C = 2 * Math.PI * r, on = score == null ? 0 : Math.max(0, Math.min(100, score)) / 100;
+  const g = score == null ? null : grade(score)[1], col = g ? gcol(g) : css('--ink3');
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${score == null ? '미산정' : `${score.toFixed(1)}점 ${g}등급`}">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${css('--track')}" stroke-width="10"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C * on} ${C}" transform="rotate(-90 ${size/2} ${size/2})"/>
+    <text x="50%" y="${size/2 - 2}" text-anchor="middle" font-size="${size/4.2}" font-weight="700" fill="${css('--ink')}">${score == null ? '–' : Math.round(score)}</text>
+    <text x="50%" y="${size/2 + size/7}" text-anchor="middle" font-size="${size/9}" fill="${css('--ink3')}">${score == null ? '미산정' : '/100점'}</text></svg>`;
+}
+const gradeChip = (T, d) => T.total != null ? `<span class="gr g-${grade(T.total)[1]}" title="${T.missing ? '입력된 항목만으로 계산한 잠정 등급' : ''}">${T.missing ? '잠정 ' : ''}${grade(T.total)[1]} · ${esc(grade(T.total)[2])}</span>` :
+  `<span class="gr g-N">${!d.kpi.length ? 'KPI 항목 없음' : T.unscored ? '매장 배정 후 계산' : '점수 입력 전'}</span>`;
+const groupOf = k => k.cat;
+// 전체를 볼 수 없는 팀장은 자기 조직만
+const evDepts = () => can('view.all') ? ORG.depts : ORG.depts.filter(d => d.id === ME.dept);
+const scoreEditable = x => can('score.edit') || (can('score.audit') && /QSC|감찰/.test(x.area + ' ' + x.item));
+function renderEvHome(){
+  const m = evMonth;
+  $('#evDonuts').innerHTML = evDepts().map(d => { const T = scoreTeam(d, m);
+    return `<div class="dn" tabindex="0" role="button" data-id="${esc(d.id)}" aria-label="${esc(d.name)} 성적표 열기">${ring(T.total)}<div><h4>${esc(d.name)}</h4>
+      <div class="s">${d.kind === '지원' ? '지원 조직' : `매장 ${T.S.n}곳 · ${eok(T.S.sales)}원`}</div>${gradeChip(T, d)}
+      ${T.total != null && T.missing ? `<div class="s" style="margin-top:2px">${T.missing}개 항목 미입력</div>` : ''}${T.box.locked ? '<div class="s" style="margin-top:2px">✔ 확정됨</div>' : ''}</div></div>`; }).join('');
+  document.querySelectorAll('#evDonuts .dn').forEach(e => { const go = () => { evTeam = e.dataset.id; setOrgView('score'); }; e.onclick = go; e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); go(); } }; });
+  const cols = ORG.cats.map(c => c[0]).filter(c => evDepts().some(d => d.kpi.some(k => k.cat === c)));
+  $('#evMatrix').innerHTML = `<thead><tr><th class="l">조직</th>${cols.map(c => `<th><span class="catdot cat-${esc(c)}"></span>${esc(catName(c))}</th>`).join('')}<th>합계</th></tr></thead><tbody>` + evDepts().map(d => { const T = scoreTeam(d, m);
+    if (T.unscored || !d.kpi.length) return `<tr><td class="l"><b>${esc(d.name)}</b></td><td colspan="${cols.length + 1}" class="hint" style="text-align:left">${d.kpi.length ? '배정 매장이 없어 점수 산정 전 — 매장 배정 탭에서 담당 매장을 정하면 계산됩니다' : 'KPI 항목이 없습니다 — 조직·R&R 편집에서 항목을 넣어 주세요'}</td></tr>`;
+    return `<tr><td class="l"><b>${esc(d.name)}</b></td>${cols.map(c => { const it = T.items.filter(x => groupOf(x) === c); if (!it.length) return '<td class="hint">–</td>';
+      const mx = it.reduce((a, x) => a + x.pts, 0), gt = it.filter(x => x.fin != null), gv = gt.reduce((a, x) => a + x.fin, 0), gm = gt.reduce((a, x) => a + x.pts, 0), f = gm ? gv / gm : null, g = f == null ? null : grade(f * 100)[1];
+      return `<td><span class="cell"><span class="v">${f == null ? '–' : +gv.toFixed(1)}<small class="hint">/${mx}</small></span><span class="mini"><i style="width:${(f || 0) * 100}%;background:${g ? gcol(g) : 'transparent'}"></i></span></span></td>`; }).join('')}
+      <td>${T.total == null ? '<span class="hint">입력 전</span>' : `<span class="gr g-${grade(T.total)[1]}">${Math.round(T.total)} ${grade(T.total)[1]}</span>`}</td></tr>`; }).join('') + '</tbody>';
+  renderTaskSummary();
+}
+function renderEvTeam(){
+  const m = evMonth, sel = $('#evTeam');
+  sel.innerHTML = evDepts().map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+  evTeam = evDepts().some(d => d.id === evTeam) ? evTeam : (evDepts()[0] || {}).id; sel.value = evTeam;
+  const d = ORG.depts.find(x => x.id === evTeam); if (!d) return;
+  const T = scoreTeam(d, m), locked = T.box.locked;
+  $('#evRing').innerHTML = ring(T.total, 132);
+  $('#evName').innerHTML = `${esc(d.name)} ${gradeChip(T, d)}`;
+  $('#evMeta').textContent = `${ORG.people.filter(p => p.dept === d.id).map(p => p.name).join(' · ') || '담당자 없음'} · 평가월 ${m}${m === DATA.cur ? ` (1~${DATA.curDay}일, 진행 중)` : ''}${T.missing ? ` · ${T.missing}개 항목 미입력` : ''}`;
+  const f = (lab, v) => `<div class="kpi" style="padding:10px 12px"><div class="lab">${lab}</div><div class="val" style="font-size:20px">${v}</div></div>`;
+  $('#evFacts').innerHTML = d.kind === '지원' ? f('KPI 항목', d.kpi.length + '개') + f('입력 완료', (d.kpi.length - T.missing) + '개') + f('관련 지시 업무', ORG.tasks.filter(t => t.dept === d.id).length + '건') :
+    f('배정 매장', T.S.n + '곳') + f('매출', eok(T.S.sales) + '원') + f('일평균 전월 대비', T.S.growth == null ? '–' : delta(T.S.growth)) + f(d.kind === '가맹' ? '사입 비율' : '식재료율', pct(T.S.food));
+  $('#evItems').innerHTML = `<div class="it" style="font-size:11.5px;color:var(--ink3);border-bottom:2px solid var(--line)"><span>평가 항목 · 근거</span><span>확정 점수 / 배점</span><span style="text-align:right">자동 제안</span><span style="text-align:right">확정 점수</span></div>` +
+    T.items.map(x => { const fr = x.fin == null ? 0 : x.fin / x.pts, g = x.fin == null ? null : grade(fr * 100)[1];
+      return `<div class="it"><div class="t"><b>${esc(x.item)}</b> <span class="src ${SRC[x.src][0]}">${SRC[x.src][1]}</span><div class="m">${esc(x.area)} · ${esc(x.ev)}</div></div>
+        <div class="bullet" title="${x.fin ?? '-'} / ${x.pts}점"><i style="width:${fr * 100}%;background:${g ? gcol(g) : 'transparent'}"></i>${x.auto != null ? `<span class="ev" style="left:calc(${x.auto / x.pts * 100}% - 1px)" title="자동 제안 ${x.auto}점"></span>` : ''}</div>
+        <div class="pts">${x.auto == null ? '<small>–</small>' : x.auto} <small>/ ${x.pts}</small></div>
+        <input type="number" min="0" max="${x.pts}" step="0.5" value="${x.saved ? x.fin : ''}" placeholder="${x.auto ?? '–'}" class="${x.saved ? 'edited' : ''}" aria-label="${esc(x.item)} 확정 점수 (배점 ${x.pts})" data-k="${esc(x.id)}" ${locked && !can('score.edit') || locked || !scoreEditable(x) ? 'disabled' : ''}></div>`; }).join('') +
+    (d.kpi.length ? '' : '<p class="hint" style="padding:10px">KPI 항목이 없습니다. ‘조직·R&R 편집’에서 항목을 넣으면 여기서 점수를 매길 수 있습니다.</p>');
+  $('#evItems').querySelectorAll('input').forEach(i => i.onchange = () => {
+    const v = i.value === '' ? null : Math.max(0, Math.min(+i.max, Math.round(+i.value * 2) / 2));
+    mutate(() => { const b = scoreBox(m, d.id); if (v == null) delete b.v[i.dataset.k]; else b.v[i.dataset.k] = v; });
+  });
+  const note = $('#evNote'); if (document.activeElement !== note) note.value = T.box.note || ''; note.disabled = locked || !can('score.edit');
+  $('#evLock').classList.toggle('hidden', !can('score.edit')); $('#evAccept').classList.toggle('hidden', !can('score.edit'));
+  note.onchange = () => mutate(() => { scoreBox(m, d.id).note = note.value.trim(); }, false);
+  $('#evLock').textContent = locked ? '확정 풀기' : '이 달 평가 확정';
+  $('#evAccept').disabled = locked;
+  $('#evSaved').textContent = locked ? `확정됨 · 점수를 고치려면 ‘확정 풀기’` : '';
+}
+$('#evTeam').onchange = () => { evTeam = $('#evTeam').value; renderEvTeam(); };
+$('#evAccept').onclick = () => { const d = ORG.depts.find(x => x.id === evTeam); const T = scoreTeam(d, evMonth); let n = 0;
+  mutate(() => { const b = scoreBox(evMonth, d.id); T.items.forEach(x => { if (x.auto != null && b.v[x.id] == null) { b.v[x.id] = x.auto; n++; } }); }); toast(`자동 제안 점수 ${n}개를 채웠습니다`); };
+$('#evLock').onclick = () => { const b = scoreBox(evMonth, evTeam); const T = scoreTeam(ORG.depts.find(x => x.id === evTeam), evMonth);
+  if (!b.locked && T.missing && !confirm(`${T.missing}개 항목이 아직 비어 있습니다. 그래도 확정할까요?`)) return;
+  mutate(() => { b.locked = !b.locked; b.lockedAt = b.locked ? new Date().toLocaleString('sv') : ''; }); toast(b.locked ? '이 달 평가를 확정했습니다' : '확정을 풀었습니다'); };
+
+/* ================= 업무 지시 보드 ================= */
+const LANES = [['지시', '총괄 지시', '--ink3'], ['진행', '진행 중', '--c1'], ['보고', '완료 보고', '--gC'], ['확인', '총괄 확인', '--gS']];
+const METRIC = {none: '사람이 확인 (보고서·현장)', growth: '일평균 매출 전월 대비 (%)', food: '식재료율 (%) 이하', purchase: '사입 비율 (%) 이상'};
+const today = () => new Date().toLocaleDateString('sv');
+const isLate = t => t.due && t.due < today() && t.lane !== '확인';
+function metricNow(t){
+  if (!DATA || !t.metric || t.metric === 'none') return null;
+  const d = ORG.depts.find(x => x.id === t.dept); if (!d) return null;
+  const S = teamStats(d, DATA.cur, t.stores && t.stores.length ? t.stores : null);
+  return t.metric === 'growth' ? S.growth : S.food;
+}
+function progress(t){
+  if (t.lane === '확인') return 1;
+  const v = metricNow(t); if (v == null || t.target == null) return null;
+  const tg = t.target / 100, b = t.base;
+  if (b == null) return null;
+  const up = t.metric !== 'food';
+  const p = up ? (v - b) / (tg - b) : (b - v) / (b - tg);
+  return isFinite(p) ? Math.max(0, Math.min(1, p)) : (up ? (v >= tg ? 1 : 0) : (v <= tg ? 1 : 0));
+}
+function renderTaskSummary(){
+  const parts = LANES.map(([k, n, c]) => ({k, n, c: css(c), cnt: ORG.tasks.filter(t => t.lane === k).length}));
+  const tot = parts.reduce((a, p) => a + p.cnt, 0), size = 140, r = size / 2 - 12, C = 2 * Math.PI * r; let off = 0;
+  $('#tkDonut').innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${parts.map(p => p.n + ' ' + p.cnt + '건').join(', ')}">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${css('--track')}" stroke-width="18"/>
+    ${tot ? parts.map(p => { const L = C * p.cnt / tot; const s = p.cnt ? `<circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${p.c}" stroke-width="18" stroke-dasharray="${Math.max(0, L - 2)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 ${size/2} ${size/2})"/>` : ''; off += L; return s; }).join('') : ''}
+    <text x="50%" y="${size/2 + 2}" text-anchor="middle" font-size="24" font-weight="700" fill="${css('--ink')}">${tot}</text>
+    <text x="50%" y="${size/2 + 20}" text-anchor="middle" font-size="11" fill="${css('--ink3')}">지시 업무</text></svg>`;
+  $('#tkLegend').innerHTML = parts.map(p => `<div><span><i style="background:${p.c}"></i>${p.n}</span><b>${p.cnt}건</b></div>`).join('');
+  const late = ORG.tasks.filter(isLate);
+  $('#tkLate').innerHTML = !tot ? '<span class="hint">아직 지시한 업무가 없습니다. ‘업무 보드 열기’에서 첫 업무를 지시해 보세요.</span>' :
+    late.length ? `<div class="desc" style="margin:0 0 6px">기한 지난 업무 ${late.length}건</div>` + late.slice(0, 4).map(t => `<div class="risk" style="border-left:4px solid var(--gD);margin-bottom:6px"><b>${esc(t.title)}</b><div class="who">${esc(deptName(t.dept))} · ${esc(personName(t.who) || '담당 미정')} · 기한 ${esc(t.due)}</div></div>`).join('') : '<span class="hint">기한 지난 업무가 없습니다.</span>';
+}
+let dragTask = null;
+function renderTasks(){
+  const sel = $('#tkDept'), v = sel.value;
+  sel.innerHTML = '<option value="">전체</option>' + ORG.depts.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join(''); sel.value = v;
+  const list = ORG.tasks.filter(t => (!sel.value || t.dept === sel.value) && (!$('#tkLateOnly').checked || isLate(t)));
+  $('#tkCount').textContent = `${list.length}건 · 기한 지남 ${list.filter(isLate).length}건`;
+  $('#tkBoard').innerHTML = LANES.map(([k, n]) => { const ts = list.filter(t => t.lane === k).sort((a, b) => (isLate(b) - isLate(a)) || String(a.due).localeCompare(String(b.due)));
+    return `<div class="lane" data-lane="${k}"><h4>${n}<span class="hint">${ts.length}</span></h4>${ts.map(t => { const p = progress(t), now = metricNow(t), kp = (ORG.depts.find(d => d.id === t.dept) || {kpi: []}).kpi.find(x => x.id === t.kpi);
+      return `<div class="task ${isLate(t) ? 'late' : ''} ${t.lane === '확인' ? 'done' : ''}" draggable="true" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.title)} 열기">
+        <b>${esc(t.title)}</b><div class="meta"><span class="pri ${t.pri}">${{h: '긴급', m: '보통', l: '낮음'}[t.pri] || '보통'}</span> ${esc(deptName(t.dept))}${kp ? ' · KPI ' + esc(kp.area) : ''}</div>
+        ${p != null ? `<div class="kpi-link"><span class="bar2"><i style="width:${p * 100}%"></i></span><span>${Math.round(p * 100)}%</span></div>` : ''}
+        ${t.metric && t.metric !== 'none' ? `<div class="meta" style="margin-top:3px">현재 ${now == null ? '–' : (t.metric === 'growth' && now >= 0 ? '+' : '') + pct(now)} → 목표 ${t.metric === 'growth' && t.target >= 0 ? '+' : ''}${t.target}%${t.stores && t.stores.length ? ` · ${t.stores.length}개 매장` : ''}</div>` : t.note ? `<div class="meta" style="margin-top:3px">${esc(t.note.slice(0, 60))}</div>` : ''}
+        <div class="who"><span>${esc(personName(t.who) || '담당 미정')}</span><span ${isLate(t) ? 'style="color:var(--gD);font-weight:700"' : ''}>${t.due ? (isLate(t) ? '기한 지남 ' : '기한 ') + esc(t.due.slice(5)) : '기한 없음'}</span></div></div>`; }).join('') || '<div class="hint" style="padding:6px">여기로 끌어 놓기</div>'}</div>`; }).join('');
+  document.querySelectorAll('#tkBoard .task').forEach(e => {
+    e.ondragstart = ev => { dragTask = e.dataset.id; ev.dataTransfer.setData('text/plain', dragTask); e.classList.add('dragging'); };
+    e.ondragend = () => e.classList.remove('dragging');
+    e.onclick = () => editTask(ORG.tasks.find(t => t.id === e.dataset.id));
+    e.onkeydown = k => { if (k.key === 'Enter') e.click(); };
+  });
+  document.querySelectorAll('#tkBoard .lane').forEach(l => {
+    l.ondragover = ev => { if (dragTask) { ev.preventDefault(); l.classList.add('drop'); } };
+    l.ondragleave = ev => { if (!l.contains(ev.relatedTarget)) l.classList.remove('drop'); };
+    l.ondrop = ev => { ev.preventDefault(); l.classList.remove('drop'); const t = ORG.tasks.find(x => x.id === dragTask); dragTask = null;
+      if (t && t.lane !== l.dataset.lane && [t.lane, l.dataset.lane].includes('확인') && !can('task.confirm')) { toast('총괄 확인 단계는 본부장만 옮길 수 있습니다'); return; }
+      if (t && t.lane !== l.dataset.lane) mutate(() => { t.lane = l.dataset.lane; (t.log = t.log || []).push([new Date().toLocaleString('sv'), `→ ${LANES.find(x => x[0] === t.lane)[1]}`]); }); };
+  });
+}
+$('#tkDept').onchange = renderTasks; $('#tkLateOnly').onchange = renderTasks;
+$('#tkNew').onclick = () => { if (can('task.create')) editTask(null); };
+function editTask(t){
+  const isNew = !t;
+  t = t || {id: '', title: '', dept: $('#tkDept').value || (ORG.depts[0] || {}).id, who: '', kpi: '', metric: 'none', target: null, stores: [], due: '', pri: 'm', lane: '지시', note: ''};
+  const f = $('#dlgForm');
+  const deptOpts = (can('org.edit') ? ORG.depts : ORG.depts.filter(d => d.id === ME.dept)).map(d => `<option value="${esc(d.id)}"${d.id === t.dept ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  f.innerHTML = `<h3>${isNew ? '업무 지시' : '업무 보기·수정'}</h3>
+    <label for="tt">업무 제목</label><input id="tt" type="text" value="${esc(t.title)}" required placeholder="예: 11월 대비 매출 하락 매장 원인 보고">
+    <div class="grid2" style="gap:10px"><div><label for="td">담당 조직</label><select id="td">${deptOpts}</select></div><div><label for="tw">담당자</label><select id="tw"></select></div></div>
+    <label for="tk">연결 KPI 항목</label><select id="tk"></select>
+    <div class="grid2" style="gap:10px"><div><label for="tm">완료 기준</label><select id="tm">${Object.entries(METRIC).map(([k, n]) => `<option value="${k}"${k === (t.metric || 'none') ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label for="tg">목표 값 (%)</label><input id="tg" type="number" step="0.1" value="${t.target ?? ''}" placeholder="예: 0 · 28 · 20"></div></div>
+    <label for="ts">대상 매장 <span class="hint">(비우면 조직 담당 매장 전체 · Ctrl 누르고 여러 개 선택)</span></label><select id="ts" multiple size="5" style="height:auto"></select>
+    <div class="grid2" style="gap:10px"><div><label for="tdu">기한</label><input id="tdu" type="date" value="${esc(t.due)}"></div>
+      <div><label for="tp">중요도</label><select id="tp"><option value="h"${t.pri === 'h' ? ' selected' : ''}>긴급</option><option value="m"${t.pri === 'm' ? ' selected' : ''}>보통</option><option value="l"${t.pri === 'l' ? ' selected' : ''}>낮음</option></select></div></div>
+    <label for="tn">지시 내용·보고 메모</label><textarea id="tn" rows="3" style="width:100%">${esc(t.note)}</textarea>
+    ${!isNew && t.log && t.log.length ? `<div class="desc" style="margin-top:8px">기록: ${t.log.slice(-4).map(l => esc(l[0].slice(5, 16) + ' ' + l[1])).join(' · ')}</div>` : ''}
+    <div class="btns">${isNew ? '<span></span>' : '<button type="button" class="danger" id="tdel">삭제</button>'}<div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">${isNew ? '지시하기' : '저장'}</button></div></div>`;
+  const fill = () => {
+    const d = ORG.depts.find(x => x.id === $('#td').value) || {kpi: [], kind: ''};
+    $('#tw').innerHTML = '<option value="">담당 미정</option>' + ORG.people.filter(p => p.dept === d.id).map(p => `<option value="${esc(p.id)}"${p.id === t.who ? ' selected' : ''}>${esc(p.name)} · ${esc(p.role)}</option>`).join('');
+    $('#tk').innerHTML = '<option value="">연결 안 함</option>' + d.kpi.map(k => `<option value="${esc(k.id)}"${k.id === t.kpi ? ' selected' : ''}>${esc(k.area)} · ${esc(k.item)} (${k.pts}점)</option>`).join('');
+    const pids = ORG.people.filter(p => p.dept === d.id).map(p => p.id);
+    const sts = DATA ? DATA.stores.filter(s => s.status === '운영' && (d.kind === '지원' || s.type === d.kind || pids.includes(ORG.assign[s.id]))) : [];
+    $('#ts').innerHTML = sts.sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(s => `<option value="${esc(s.id)}"${(t.stores || []).includes(s.id) ? ' selected' : ''}>${esc(s.name)}${ORG.assign[s.id] ? ' · ' + esc(personName(ORG.assign[s.id])) : ''}</option>`).join('');
+  };
+  fill(); $('#td').onchange = fill;
+  const dlg = $('#dlg');
+  f.onsubmit = e => {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    const title = $('#tt').value.trim(); if (!title) { e.preventDefault(); $('#tt').focus(); return; }
+    const v = {title, dept: $('#td').value, who: $('#tw').value, kpi: $('#tk').value, metric: $('#tm').value, target: $('#tg').value === '' ? null : +$('#tg').value,
+      stores: [...$('#ts').selectedOptions].map(o => o.value), due: $('#tdu').value, pri: $('#tp').value, note: $('#tn').value.trim()};
+    mutate(() => {
+      if (isNew) { const n = {id: uid('t'), lane: '지시', created: new Date().toLocaleString('sv'), log: [[new Date().toLocaleString('sv'), '지시']], ...v}; n.base = metricNow(n); ORG.tasks.push(n); }
+      else { const o = ORG.tasks.find(x => x.id === t.id); const rebase = o.metric !== v.metric || String(o.stores) !== String(v.stores); Object.assign(o, v); if (rebase) o.base = metricNow(o); }
+    });
+    toast(isNew ? '업무를 지시했습니다' : '저장했습니다');
+  };
+  // 팀원은 메모·보고만, 팀장은 자기 조직 업무만 고칠 수 있다 (서버도 같은 규칙으로 막음)
+  const full = can('org.edit') || (ME.role === 'lead' && t.dept === ME.dept) || isNew;
+  if (!full) ['#tt', '#td', '#tw', '#tk', '#tm', '#tg', '#ts', '#tdu', '#tp'].forEach(s => { const e = $(s); if (e) e.disabled = true; });
+  const del = $('#tdel');
+  if (del && !(can('org.edit') || (ME.role === 'lead' && t.dept === ME.dept))) del.classList.add('hidden');
+  if (del) del.onclick = () => { if (confirm('이 업무를 삭제할까요?')) { dlg.close(); mutate(() => { ORG.tasks = ORG.tasks.filter(x => x.id !== t.id); }); } };
+  dlg.showModal(); $('#tt').focus();
+}
+
+/* ================= 연동 지도 (데이터 연결 탭) ================= */
+function renderMap(){
+  const rows = [];
+  ORG.depts.forEach(d => d.kpi.forEach(k => rows.push({d, k, L: d.kind !== '지원' && isAutoKpi(k) ? ['', 'auto', ...linkOf(k).slice(2)] : linkOf(k)})));
+  ORG.depts.filter(d => !d.kpi.length).forEach(d => rows.push({d, k: {item: '(KPI 항목 없음)', pts: '–'}, L: [null, 'plan', '포털 감찰 입력', '감찰 결과를 포털에 입력하면 감찰 수행률(실시 ÷ 계획) 자동 — 항목 확정 필요']}));
+  const N = {auto: ['s-auto', '연동됨'], calc: ['s-calc', '입력값 자동'], plan: ['s-plan', '연동 가능'], input: ['s-input', '입력'], audit: ['s-audit', '감찰']};
+  const c = k => rows.filter(r => r.L[1] === k).length;
+  $('#mapSum').textContent = `KPI ${rows.length}개 · 연동됨 ${c('auto')} · 입력값 자동 ${c('calc')} · 연동 가능 ${c('plan')} · 감찰 ${c('audit')} · 점수 직접 입력 ${c('input')}`;
+  $('#mapTbl').innerHTML = `<thead><tr><th class="l">조직</th><th class="l">평가 항목</th><th>배점</th><th class="l">상태</th><th class="l">데이터 출처</th><th class="l">방식</th></tr></thead><tbody>` +
+    rows.map(({d, k, L}) => `<tr><td class="l">${esc(d.name)}</td><td class="l">${esc(k.item)}</td><td>${esc(k.pts)}</td><td class="l"><span class="src ${N[L[1]][0]}">${N[L[1]][1]}</span></td><td class="l">${esc(L[2])}</td><td class="l wrap">${esc(L[3])}</td></tr>`).join('') + '</tbody>';
+}
+
+/* ================= 갱신 진행 창 ================= */
+function drawRefresh(st){
+  const steps = st.steps || [], cur = st.state === 'done' ? steps.length : (st.step || 0);
+  $('#rfSteps').innerHTML = steps.map(([n, sec], k) => { const c = st.state === 'error' && k === cur ? 'err' : k < cur ? 'ok' : k === cur ? 'run' : 'wait';
+    return `<li class="${c}"><span class="ic" aria-hidden="true">${c === 'ok' ? '✓' : c === 'err' ? '!' : ''}</span><span>${esc(n)}</span><span class="t2">${c === 'ok' ? '완료' : c === 'run' ? '받는 중' : c === 'err' ? '실패' : `약 ${sec}초`}</span></li>`; }).join('') || `<li class="run"><span class="ic"></span><span>${esc(st.msg || '준비 중')}</span><span></span></li>`;
+  const total = steps.reduce((a, s) => a + s[1], 0) || 1, done = steps.slice(0, cur).reduce((a, s) => a + s[1], 0);
+  const el = st.started ? (Date.now() - new Date(st.started.replace(' ', 'T')).getTime()) / 1000 : 0;
+  const inStep = Math.max(0, el - done), stepSec = (steps[cur] || [0, 0])[1];
+  const doneSec = done + Math.min(inStep, stepSec * 0.95);
+  $('#rfFill').style.width = (st.state === 'done' ? 100 : Math.min(99, doneSec / total * 100)) + '%';
+  $('#rfEta').textContent = st.state === 'done' ? '완료 — 새 숫자로 바꿉니다' : st.state === 'error' ? (st.msg || '실패') + ' · 자세한 내용은 수집 PC 창의 기록을 확인하세요' :
+    `지난 시간 ${Math.floor(el / 60)}분 ${Math.round(el % 60)}초 · 남은 시간 약 ${Math.max(1, Math.ceil((total - doneSec) / 60))}분`;
+}
+$('#rfClose').onclick = () => $('#dlgRefresh').close();
+function skeleton(el, n){ el.innerHTML = Array.from({length: n}, () => `<div class="skcard" aria-hidden="true"><div class="sk" style="width:96px;height:96px;border-radius:50%"></div><div style="display:grid;gap:8px"><div class="sk" style="height:14px;width:70%"></div><div class="sk" style="height:11px;width:90%"></div><div class="sk" style="height:18px;width:40%;border-radius:999px"></div></div></div>`).join(''); }
+
+/* ================= 입력·업로드 ================= */
+const DATASETS = [
+  {id: 'labor', name: '인건비', who: '데스크오퍼레이션 · 담당 팀', desc: '매장별 월 인건비(급여·4대보험·퇴직충당 포함). 인건비율 = 인건비 ÷ OKPOS 매출 가액(VAT 제외)으로 KPI 점수가 자동 계산됩니다.', cols: [['labor', '인건비(원)']], calc: v => v.ga && v.labor != null ? ['인건비율', pct(v.labor / v.ga)] : null},
+  {id: 'hr', name: '인사', who: '데스크오퍼레이션 · 담당 팀', desc: '월말 기준 정원·현원과 이달 입사·퇴사 인원. 퇴사율·결원율로 인력 KPI가 자동 계산됩니다.', cols: [['quota', '정원'], ['staff', '현원'], ['hired', '입사'], ['left', '직원 퇴사'], ['mgrLeft', '매니저 퇴사']], calc: v => v.quota ? ['결원율', pct(Math.max(0, v.quota - (v.staff || 0)) / v.quota)] : null},
+  {id: 'attend', name: '근태', who: '데스크오퍼레이션 · 담당 팀', desc: '이달 지각·결근·근무표 미준수 건수(근태표 취합 결과).', cols: [['late', '지각'], ['absent', '결근'], ['schedule', '근무표 미준수']]},
+  {id: 'voc', name: 'VOC', who: '담당 팀', desc: '이달 고객 불만 접수 건수와 처리 완료 건수(배달앱 리뷰·고객센터 포함).', cols: [['voc', '불만 건수'], ['vocDone', '처리 건수']], calc: v => v.voc ? ['처리율', pct((v.vocDone || 0) / v.voc)] : null},
+  {id: 'facility', name: '시설 A/S', who: '담당 팀 · 데스크오퍼레이션', desc: '이달 A/S 요청 건수와 기한 안에 처리한 건수.', cols: [['asReq', 'A/S 요청'], ['asDone', '기한 내 처리']], calc: v => v.asReq ? ['처리율', pct((v.asDone || 0) / v.asReq)] : null},
+  {id: 'loss', name: '로스·폐기', who: '담당 팀', desc: '이달 폐기·로스 금액(원가 기준).', cols: [['loss', '폐기 금액(원)']], calc: v => v.ga && v.loss != null ? ['매출 대비', pct(v.loss / v.ga)] : null},
+  {id: 'promo', name: '프로모션·LSM', who: '담당 팀', desc: '이달 본사 프로모션 참여 여부(참여 1, 미참여 0)와 LSM(지역 마케팅) 실행 건수.', cols: [['promo', '프로모션 참여(1/0)'], ['lsm', 'LSM 실행 건수']]},
+  {id: 'audit', name: 'QSC·감찰', who: '운영감찰교육팀', desc: '이달 매장별 QSC 점수·감찰 점수(각 100점)와 감찰 횟수. 해당 매장 담당 팀의 QSC·감찰 KPI가 자동 계산됩니다.', cols: [['qsc', 'QSC 점수'], ['audit', '감찰 점수'], ['visits', '감찰 횟수']]},
+  {id: 'ar', name: '미수금', type: '가맹', who: '데스크오퍼레이션 · 가맹운영팀', desc: '가맹점별 월말 미수 잔액과 이달 회수액(회계 프로그램 엑셀을 그대로 올려도 됩니다).', cols: [['arBal', '미수 잔액(원)'], ['arCol', '이달 회수액(원)']], calc: v => (v.arBal || v.arCol) ? ['회수율', pct((v.arCol || 0) / ((v.arBal || 0) + (v.arCol || 0)))] : null},
+];
+const TEAM_DS = ['labor', 'hr', 'attend', 'voc', 'facility', 'loss', 'promo', 'ar'], DESK_DS = ['labor', 'hr', 'attend', 'facility', 'ar'];
+function inTeam(s){   // 서버 portal_store_team 과 같은 규칙
+  const a = ORG.assign[s.id];
+  if (ME.role === 'lead') { const mine = ORG.people.filter(p => p.dept === ME.dept).map(p => p.id), d = ORG.depts.find(x => x.id === ME.dept);
+    return a ? mine.includes(a) : !!d && s.type === d.kind; }
+  if (ME.role === 'staff') return a === ME.person;
+  return false;
+}
+const canInput = (ds, s) => can('org.edit') || (ME.special === 'desk' && DESK_DS.includes(ds)) || (ME.special === 'audit' && ds === 'audit') || (TEAM_DS.includes(ds) && ['lead', 'staff'].includes(ME.role) && inTeam(s));
+let inDs = null, inMonth = null;
+const inDsList = () => DATASETS.filter(d => DATA && DATA.stores.some(s => (!d.type || s.type === d.type) && canInput(d.id, s)));
+function renderInputs(){
+  if (!DATA) { $('#inTbl').innerHTML = '<tr><td class="hint">매장 데이터를 불러오는 중입니다.</td></tr>'; return; }
+  const list = inDsList();
+  if (!list.length) { $('#inTbl').innerHTML = '<tr><td class="hint l">입력할 수 있는 항목이 없습니다. 계정에 조직 담당자가 연결돼 있는지 관리자에게 확인하세요.</td></tr>'; return; }
+  if (!list.some(d => d.id === inDs)) inDs = list[0].id;
+  $('#inDs').innerHTML = list.map(d => `<button type="button" data-v="${d.id}" class="${d.id === inDs ? 'on' : ''}">${esc(d.name)}</button>`).join('');
+  $('#inDs').querySelectorAll('button').forEach(b => b.onclick = () => { inDs = b.dataset.v; renderInputs(); });
+  const mm = $('#inMonth');
+  if (mm.options.length !== DATA.months.length) { mm.innerHTML = DATA.months.slice().reverse().map(m => `<option>${m}</option>`).join(''); mm.value = inMonth || DATA.cur; }
+  inMonth = mm.value;
+  const D = DATASETS.find(d => d.id === inDs), q = $('#inQ').value.trim();
+  const rows = DATA.stores.filter(s => s.status === '운영' && (!D.type || s.type === D.type) && (!q || s.name.includes(q))).sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name, 'ko'));
+  const vals = ((INPUTS[inDs] || {})[inMonth]) || {};
+  const done = rows.filter(s => vals[s.id]).length;
+  $('#inTitle').textContent = `${D.name} · ${inMonth}`;
+  $('#inDesc').textContent = `${D.desc} 입력 담당: ${D.who}.`;
+  $('#inHint').textContent = `${rows.length}곳 중 ${done}곳 입력됨`;
+  const ed = s => canInput(inDs, s);
+  $('#inTbl').innerHTML = `<thead><tr><th class="l">매장</th><th class="l">담당</th>${D.cols.map(c => `<th>${esc(c[1])}</th>`).join('')}${D.calc ? '<th>계산</th>' : ''}</tr></thead><tbody>` +
+    rows.map(s => { const v = vals[s.id] || {}, ga = (s.sales[inMonth] || [])[2] || 0, c = D.calc ? D.calc({...v, ga}) : null;
+      return `<tr data-id="${esc(s.id)}"><td class="l">${esc(s.name)} <span class="tag ${s.type === '직영' ? 'd' : 'f'}">${s.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(personName(ORG.assign[s.id])) || '<span class="hint">미배정</span>'}</td>` +
+        D.cols.map(([k, n]) => `<td><input type="number" inputmode="decimal" data-k="${k}" value="${v[k] ?? ''}" aria-label="${esc(s.name)} ${esc(n)}" ${ed(s) ? '' : 'disabled'}></td>`).join('') +
+        (D.calc ? `<td class="hint">${c ? esc(c[0]) + ' ' + esc(c[1]) : '–'}</td>` : '') + '</tr>'; }).join('') + '</tbody>';
+  $('#inTbl').querySelectorAll('input').forEach(i => i.onchange = () => queueInput(i.closest('tr').dataset.id, i.dataset.k, i.value));
+}
+$('#inMonth').onchange = () => { inMonth = $('#inMonth').value; renderInputs(); };
+$('#inQ').oninput = () => renderInputs();
+let inQueue = {}, inTimer = null;
+function queueInput(sid, k, raw){
+  const ds = inDs, m = inMonth, cur = {...(((INPUTS[ds] || {})[m] || {})[sid] || {})};
+  if (raw === '' || raw == null) delete cur[k]; else cur[k] = +raw;
+  ((INPUTS[ds] = INPUTS[ds] || {})[m] = INPUTS[ds][m] || {})[sid] = cur;
+  ((inQueue[ds + '|' + m] = inQueue[ds + '|' + m] || {})[sid] = cur);
+  $('#inSaved').textContent = '저장 대기…';
+  clearTimeout(inTimer); inTimer = setTimeout(flushInputs, 600);
+}
+async function flushInputs(){
+  const q = inQueue; inQueue = {};
+  try {
+    for (const [key, rows] of Object.entries(q)) { const [ds, m] = key.split('|'); const r = await rpc('portal_save_inputs', {p_ds: ds, p_month: m, p_rows: rows}); if (r.denied) toast(`권한이 없는 매장 ${r.denied}곳은 저장하지 않았습니다`); }
+    $('#inSaved').textContent = '저장됨 ' + new Date().toTimeString().slice(0, 5);
+    if (tab === 'input') renderInputs();
+  } catch (e) { $('#inSaved').textContent = '저장 실패 — ' + e.message; }
+}
+// 엑셀 양식: 내가 넣을 수 있는 매장만, 지금 값을 채워서
+$('#inTpl').onclick = () => {
+  const D = DATASETS.find(d => d.id === inDs); if (!D) return;
+  const vals = ((INPUTS[inDs] || {})[inMonth]) || {};
+  const rows = DATA.stores.filter(s => s.status === '운영' && (!D.type || s.type === D.type) && canInput(inDs, s));
+  const aoa = [['매장ID', '구분', '매장명', ...D.cols.map(c => c[1])], ...rows.map(s => [s.id, s.type, s.name, ...D.cols.map(([k]) => (vals[s.id] || {})[k] ?? '')])];
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch: 14}, {wch: 6}, {wch: 22}, ...D.cols.map(() => ({wch: 16}))];
+  XLSX.utils.book_append_sheet(wb, ws, D.name.replace(/[\\/?*[\]:]/g, ''));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['작성 방법'], [D.desc], ['매장ID·매장명은 고치지 말고 숫자 칸만 채워 주세요. 빈 칸은 저장하지 않습니다(이미 있는 값은 그대로).'], [`대상 월: ${inMonth}`]]), '설명');
+  XLSX.writeFile(wb, `운영본부_${D.name.replace(/[\\/?*[\]:·]/g, '')}_${inMonth}.xlsx`);
+};
+const nameKey = n => String(n || '').replace(/\(직\)|생활맥주|[()\s]/g, '').replace(/점$/, '').toLowerCase();
+$('#inFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const D = DATASETS.find(d => d.id === inDs);
+  let aoa;
+  try { const wb = XLSX.read(await f.arrayBuffer()); aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, defval: ''}); }
+  catch (err) { toast('엑셀을 읽지 못했습니다: ' + err.message); return; }
+  const hi = aoa.findIndex(r => r.some(c => /매장ID|매장명|매장/.test(String(c))));
+  if (hi < 0) { toast('첫 줄에 매장ID 또는 매장명 칸이 있어야 합니다'); return; }
+  const head = aoa[hi].map(c => String(c).trim());
+  const idC = head.findIndex(h => h === '매장ID'), nmC = head.findIndex(h => /매장명|^매장$/.test(h));
+  const colIdx = D.cols.map(([k, n]) => [k, head.findIndex(h => h === n || h === k || h.replace(/\(.*\)/, '') === n.replace(/\(.*\)/, ''))]).filter(([, i]) => i >= 0);
+  if (!colIdx.length) { toast(`‘${D.name}’ 항목 칸(${D.cols.map(c => c[1]).join(', ')})을 찾지 못했습니다`); return; }
+  const byId = Object.fromEntries(DATA.stores.map(s => [s.id, s])), byName = Object.fromEntries(DATA.stores.map(s => [nameKey(s.name), s]));
+  const ok = {}, unknown = [], denied = [];
+  for (const r of aoa.slice(hi + 1)) {
+    const s = (idC >= 0 && byId[String(r[idC]).trim()]) || (nmC >= 0 && byName[nameKey(r[nmC])]);
+    const label = String((nmC >= 0 ? r[nmC] : r[idC]) || '').trim();
+    if (!label && !s) continue;
+    if (!s) { unknown.push(label); continue; }
+    if (!canInput(inDs, s)) { denied.push(s.name); continue; }
+    const cur = {...(((INPUTS[inDs] || {})[inMonth] || {})[s.id] || {})};
+    let any = false;
+    colIdx.forEach(([k, i]) => { const v = String(r[i]).replace(/[,\s원]/g, ''); if (v !== '' && isFinite(+v)) { cur[k] = +v; any = true; } });
+    if (any) ok[s.id] = cur;
+  }
+  const n = Object.keys(ok).length;
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>엑셀 올리기 확인</h3><p>${esc(D.name)} · ${esc(inMonth)} · <b>${n}곳</b> 값을 저장합니다.</p>
+    ${unknown.length ? `<p class="desc">매장을 찾지 못한 줄 ${unknown.length}개: ${esc(unknown.slice(0, 8).join(', '))}${unknown.length > 8 ? ' …' : ''}</p>` : ''}
+    ${denied.length ? `<p class="desc">권한이 없어 건너뛰는 매장 ${denied.length}곳: ${esc(denied.slice(0, 8).join(', '))}${denied.length > 8 ? ' …' : ''}</p>` : ''}
+    <div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok" ${n ? '' : 'disabled'}>${n}곳 저장</button></div></div>`;
+  fm.onsubmit = ev => { if (ev.submitter && ev.submitter.value === 'cancel') return;
+    Object.entries(ok).forEach(([sid, v]) => { ((INPUTS[inDs] = INPUTS[inDs] || {})[inMonth] = INPUTS[inDs][inMonth] || {})[sid] = v; ((inQueue[inDs + '|' + inMonth] = inQueue[inDs + '|' + inMonth] || {})[sid] = v); });
+    flushInputs(); toast(`${n}곳을 저장합니다`); };
+  $('#dlg').showModal();
+};
+
+/* ================= 보고서 ================= */
+let repSel = null;
+const kst = s => new Date(s).toLocaleString('sv').slice(0, 16);   // 서버 시각(UTC) → 이 PC 시각
+function md(src){   // 보고서 마크다운 → HTML (제목·목록·표·인용·굵게만)
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const L = String(src || '').split('\n'), out = []; let i = 0;
+  while (i < L.length) {
+    const l = L[i];
+    if (/^\s*\|/.test(l)) { const rows = []; while (i < L.length && /^\s*\|/.test(L[i])) rows.push(L[i++]);
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const body = rows.filter(r => !/^\s*\|?\s*:?-{2,}/.test(r));
+      out.push(`<table class="tbl"><thead><tr>${cells(body[0]).map(c => `<th class="l">${inline(c)}</th>`).join('')}</tr></thead><tbody>${body.slice(1).map(r => `<tr>${cells(r).map(c => `<td class="l">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`); continue; }
+    if (/^\s*[-*] /.test(l)) { const items = []; while (i < L.length && /^\s*[-*] /.test(L[i])) { const ind = L[i].match(/^\s*/)[0].length; items.push(`<li${ind ? ' class="sub"' : ''}>${inline(L[i].replace(/^\s*[-*] /, ''))}</li>`); i++; } out.push(`<ul>${items.join('')}</ul>`); continue; }
+    const h = l.match(/^(#{1,3}) (.*)/);
+    if (h) out.push(`<h${h[1].length + 1}>${inline(h[2])}</h${h[1].length + 1}>`);
+    else if (/^> /.test(l)) out.push(`<blockquote>${inline(l.slice(2))}</blockquote>`);
+    else if (l.trim()) out.push(`<p>${inline(l)}</p>`);
+    i++;
+  }
+  return out.join('');
+}
+async function renderReports(){
+  $('#repMake').classList.toggle('hidden', !can('report.make'));
+  if (!$('#repDate').value) $('#repDate').value = today();
+  if (can('report.make') && !$('#repAi').dataset.done) {
+    $('#repAi').dataset.done = 1;
+    callFn('portal-report', {action: 'status'}).then(s => { $('#repAi').textContent = s.ai ? `AI 작성 사용 중 (${s.model}) — 대시보드 숫자만 근거로 씁니다.` : 'AI 키가 아직 등록되지 않아 정해진 틀로 작성됩니다. 슈퍼베이스 Edge Functions 비밀값에 ANTHROPIC_API_KEY를 넣으면 AI가 문장을 씁니다.'; })
+      .catch(() => { $('#repAi').textContent = ''; });
+  }
+  let list = [];
+  try { list = await selAll('portal_reports', 'date, model, auto, created_at', b => b.order('date', {ascending: false})); } catch (e) { $('#repList').innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+  $('#repList').innerHTML = list.map(r => `<button type="button" class="rep-item ${r.date === repSel ? 'on' : ''}" data-d="${esc(r.date)}"><b>${esc(r.date)}</b><span class="hint">${r.auto ? '자동 · ' : ''}${esc(r.model || '')} · ${esc(kst(r.created_at).slice(11, 16))}</span></button>`).join('') || '<p class="hint">아직 만든 보고서가 없습니다.</p>';
+  $('#repList').querySelectorAll('.rep-item').forEach(b => b.onclick = () => showReport(b.dataset.d));
+  if (!repSel && list[0]) showReport(list[0].date);
+}
+async function showReport(d){
+  repSel = d;
+  document.querySelectorAll('.rep-item').forEach(b => b.classList.toggle('on', b.dataset.d === d));
+  $('#repBody').innerHTML = '<div class="sk" style="height:18px;width:60%;margin:8px 0"></div><div class="sk" style="height:12px;width:90%;margin:8px 0"></div><div class="sk" style="height:12px;width:80%;margin:8px 0"></div>';
+  const {data, error} = await SBC.from('portal_reports').select('*').eq('date', d).maybeSingle();
+  if (error || !data) { $('#repBody').innerHTML = `<p class="hint">${esc(error ? error.message : '보고서가 없습니다')}</p>`; return; }
+  $('#repTitle').textContent = `${d} 일일 보고`;
+  $('#repBody').innerHTML = md(data.body) + `<p class="hint rep-meta">작성 ${esc(kst(data.created_at))} · ${esc(data.model || '')}${data.auto ? ' · 매일 자동' : ''}</p>`;
+  $('#repBody').dataset.raw = data.body;
+}
+$('#repGo').onclick = async () => {
+  const d = $('#repDate').value || today();
+  const teams = DATA ? ORG.depts.map(x => { const T = scoreTeam(x, DATA.cur); return {id: x.id, total: T.total, grade: T.total != null ? grade(T.total)[1] : null, missing: T.missing}; }) : [];
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>보고서 만드는 중</h3><div role="status" aria-live="polite"><ul class="steps"><li class="ok"><span class="ic">✓</span><span>대시보드 숫자 모으기</span><span class="t2">완료</span></li><li class="run"><span class="ic"></span><span>보고서 쓰기 (AI는 30초~1분)</span><span class="t2">쓰는 중</span></li></ul></div><p class="desc" style="margin-top:12px">창을 닫아도 계속 만들어집니다.</p><div class="btns"><span></span><button value="x" class="ghost">닫기</button></div>`;
+  fm.onsubmit = null; $('#dlg').showModal();
+  try { const r = await callFn('portal-report', {date: d, teams}); $('#dlg').close(); toast(r.note ? `보고서를 만들었습니다 (${r.note} — 정해진 틀로 작성)` : '보고서를 만들었습니다'); repSel = d; renderReports(); showReport(d); }
+  catch (e) { $('#dlg').close(); toast('보고서를 만들지 못했습니다: ' + e.message); }
+};
+$('#repCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#repBody').dataset.raw || $('#repBody').innerText); toast('복사했습니다 (메신저·메일에 붙여넣기)'); } catch (e) { toast('복사하지 못했습니다'); } };
+$('#repPrint').onclick = () => { document.body.classList.add('print-report'); window.print(); setTimeout(() => document.body.classList.remove('print-report'), 500); };
+
+/* ================= 설정 (계정·권한) ================= */
+const PERM_GUIDE = [
+  ['대시보드 보기', '전체', '전체', '전체', '자기 조직 매장', '자기 담당 매장'],
+  ['조직도·R&R·KPI 보기', '○', '○', '○', '○', '○'],
+  ['조직·담당자·R&R·KPI 편집', '○', '○', '–', '–', '–'],
+  ['팀 평가 점수 보기', '○', '○', '○', '자기 조직', '–'],
+  ['팀 평가 점수 매기기·확정', '○', '○', '–', '–', '–'],
+  ['업무 지시하기', '○', '○', '–', '자기 조직', '–'],
+  ['업무 진행·완료 보고', '○', '○', '–', '자기 조직', '자기에게 온 업무'],
+  ['업무 총괄 확인(완료 처리)', '○', '○', '–', '–', '–'],
+  ['매장 담당 배정', '○', '○', '–', '자기 조직 안에서', '–'],
+  ['수기 입력·엑셀 업로드', '○', '○', '–', '자기 조직 매장', '자기 매장'],
+  ['데이터 갱신·연결 관리', '○', '○', '–', '–', '–'],
+  ['일일 보고서 보기', '○', '○', '○', '–', '–'],
+  ['일일 보고서 만들기', '○', '○', '–', '–', '–'],
+  ['계정 만들기·권한 바꾸기', '○', '○ (관리자 계정 제외)', '–', '–', '–'],
+];
+let USERS = [];
+async function renderSettings(){
+  $('#permTbl').innerHTML = `<thead><tr><th class="l">기능</th><th>관리자</th><th>본부장</th><th>대표</th><th>팀장</th><th>팀원</th></tr></thead><tbody>${PERM_GUIDE.map(r => `<tr><td class="l">${esc(r[0])}</td>${r.slice(1).map(c => `<td>${c === '○' ? '<b class="up">○</b>' : c === '–' ? '<span class="hint">–</span>' : esc(c)}</td>`).join('')}</tr>`).join('')}
+    <tr><td class="l" colspan="6" style="white-space:normal"><span class="hint">특수 조직: 데스크오퍼레이션 소속(팀장·팀원)은 모든 매장을 보고 인건비·인사·근태·A/S·미수금을 입력합니다. 운영감찰교육팀 소속은 모든 매장을 보고 QSC·감찰 점수를 입력하며, 각 팀 평가의 QSC·감찰 항목 점수를 넣을 수 있습니다. ‘수집 PC’ 직급은 데이터 갱신 전용 계정입니다(화면 로그인 불가).</span></td></tr></tbody>`;
+  const alive = AGENT && ago(AGENT.heartbeat) < 180;
+  $('#sysFacts').innerHTML = `<dt>수집 PC</dt><dd>${AGENT ? `${alive ? '<b class="up">켜짐</b>' : '<b class="down">꺼짐</b>'} · ${esc(AGENT.host || '')} · 마지막 신호 ${esc(AGENT.heartbeat || '')}` : '아직 연결된 적 없음 — 수집 PC에서 수집PC_계정등록.bat → 수집PC_실행.bat'}</dd>
+    <dt>매일 자동 갱신</dt><dd>${esc((AGENT && AGENT.dailyTime) || '–')}${AGENT && AGENT.lastDaily ? ' · 마지막 ' + esc(AGENT.lastDaily) : ''}</dd>
+    <dt>데이터</dt><dd>${DATA ? esc(DATA.generated) + ' 갱신' : '–'}</dd><dt>저장소</dt><dd>슈퍼베이스 (${esc(CFG.supabaseUrl.replace('https://', ''))})</dd>`;
+  try { USERS = (await callFn('portal-admin', {action: 'list'})).users || []; } catch (e) { $('#usTbl').innerHTML = `<tr><td class="hint">${esc(e.message)}</td></tr>`; return; }
+  const pOpts = sel => '<option value="">— 연결 안 함 —</option>' + ORG.people.map(p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)} · ${esc(deptName(p.dept))}</option>`).join('');
+  const rOpts = sel => Object.entries(ROLE_NAME).filter(([k]) => k !== 'admin' || ME.role === 'admin' || sel === 'admin').map(([k, n]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${n}</option>`).join('');
+  $('#usTbl').innerHTML = `<thead><tr><th class="l">이름</th><th class="l">아이디</th><th class="l">직급</th><th class="l">연결 담당자 (소속 조직)</th><th>사용</th><th class="l">최근 로그인</th><th></th></tr></thead><tbody>` +
+    USERS.map(u => `<tr data-u="${esc(u.user_id)}"><td class="l"><input type="text" value="${esc(u.name)}" data-f="name" aria-label="이름"></td><td class="l">${esc(u.login)}</td>
+      <td class="l"><select data-f="role" aria-label="직급">${rOpts(u.role)}</select></td><td class="l"><select data-f="person" aria-label="연결 담당자">${pOpts(u.person)}</select></td>
+      <td><input type="checkbox" data-f="active" ${u.active ? 'checked' : ''} aria-label="사용"></td><td class="l hint">${u.last_login ? esc(kst(u.last_login)) : '–'}</td>
+      <td><button type="button" class="ghost" data-reset>비밀번호 초기화</button></td></tr>`).join('') + '</tbody>';
+  $('#usTbl').querySelectorAll('[data-f]').forEach(el => el.onchange = async () => {
+    const uidv = el.closest('tr').dataset.u, f = el.dataset.f, v = f === 'active' ? el.checked : el.value;
+    try { await callFn('portal-admin', {action: 'update', user_id: uidv, [f]: v}); toast('저장했습니다'); } catch (e) { toast(e.message); renderSettings(); }
+  });
+  $('#usTbl').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => resetPw(b.closest('tr').dataset.u));
+}
+const genPw = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+function resetPw(user_id){
+  const u = USERS.find(x => x.user_id === user_id), pw = genPw(), fm = $('#dlgForm');
+  fm.innerHTML = `<h3>${esc(u.name)} 비밀번호 초기화</h3><label for="rpw">새 비밀번호 (8자 이상)</label><input id="rpw" type="text" value="${pw}" autocomplete="off">
+    <p class="desc">이 비밀번호를 본인에게 직접 전달하고, 로그인 후 오른쪽 위 이름을 눌러 바꾸게 하세요.</p><div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">바꾸기</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value === 'cancel') return; ev.preventDefault();
+    try { await callFn('portal-admin', {action: 'reset', user_id, password: $('#rpw').value}); $('#dlg').close(); toast('비밀번호를 바꿨습니다'); } catch (e) { toast(e.message); } };
+  $('#dlg').showModal();
+}
+$('#usNew').onclick = () => {
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>계정 만들기</h3>
+    <label for="nuName">이름</label><input id="nuName" type="text" required>
+    <label for="nuLogin">아이디 (영문·숫자 3~30자)</label><input id="nuLogin" type="text" required minlength="3" maxlength="30" autocomplete="off">
+    <label for="nuRole">직급</label><select id="nuRole">${Object.entries(ROLE_NAME).filter(([k]) => k !== 'admin' || ME.role === 'admin').map(([k, n]) => `<option value="${k}"${k === 'staff' ? ' selected' : ''}>${n}</option>`).join('')}</select>
+    <label for="nuPerson">연결 담당자 (팀장·팀원은 꼭 연결 — 소속 조직과 담당 매장이 정해집니다)</label><select id="nuPerson"><option value="">— 연결 안 함 —</option>${ORG.people.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(deptName(p.dept))}</option>`).join('')}</select>
+    <label for="nuPw">처음 비밀번호</label><input id="nuPw" type="text" value="${genPw()}" autocomplete="off">
+    <div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">만들기</button></div></div>`;
+  $('#nuPerson').onchange = () => { const p = ORG.people.find(x => x.id === $('#nuPerson').value); if (p && !$('#nuName').value) $('#nuName').value = p.name; };
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value === 'cancel') return; ev.preventDefault();
+    try { await callFn('portal-admin', {action: 'create', name: $('#nuName').value.trim(), login: $('#nuLogin').value.trim(), role: $('#nuRole').value, person: $('#nuPerson').value, password: $('#nuPw').value});
+      $('#dlg').close(); toast('계정을 만들었습니다. 아이디·비밀번호를 본인에게 전달하세요'); renderSettings(); } catch (e) { toast(e.message); } };
+  $('#dlg').showModal();
+};
+
+/* ================= 로그인 · 시작 ================= */
+let booting = true;   // 첫 데이터를 받기 전에는 '데이터 없음' 대신 스켈레톤을 보여 준다
+async function loadOrg(){
+  const [o, a, s, m, tk] = await Promise.all([
+    SBC.from('portal_org').select('doc').eq('id', 1).maybeSingle(),
+    selAll('portal_assign', 'store_id, person_id'), selAll('portal_scores', 'month, dept_id, kpi_id, value'),
+    selAll('portal_score_meta', 'month, dept_id, note, locked, locked_at'), selAll('portal_tasks', 'doc')]);
+  if (o.error) throw new Error(o.error.message);
+  const doc = JSON.parse(JSON.stringify((o.data && o.data.doc) || {}));
+  doc.assign = Object.fromEntries(a.map(r => [r.store_id, r.person_id]));
+  doc.scores = {};
+  const box = (mo, d) => ((doc.scores[mo] = doc.scores[mo] || {})[d] = doc.scores[mo][d] || {v: {}, note: '', locked: false});
+  s.forEach(r => { box(r.month, r.dept_id).v[r.kpi_id] = +r.value; });
+  m.forEach(r => { const b = box(r.month, r.dept_id); b.note = r.note || ''; b.locked = !!r.locked; b.lockedAt = r.locked_at || ''; });
+  doc.tasks = tk.map(r => r.doc);
+  ORG = normalize(doc);
+  BASE = JSON.stringify(ORG);
+}
+async function loadData(){
+  const [meta, rows, inp] = await Promise.all([SBC.from('portal_meta').select('doc').eq('key', 'dashboard').maybeSingle(), selAll('portal_stores', 'doc'), selAll('portal_inputs', 'ds, month, store_id, vals')]);
+  DATA = meta.data ? {...meta.data.doc, stores: rows.map(r => r.doc)} : null;
+  INPUTS = {};
+  inp.forEach(r => { ((INPUTS[r.ds] = INPUTS[r.ds] || {})[r.month] = INPUTS[r.ds][r.month] || {})[r.store_id] = r.vals; });
+  booting = false;
+  if (DATA && can('org.edit')) applyDraft();
+  renderAll();
+}
+function applyPerms(){
+  document.querySelectorAll('#tabs [data-perm]').forEach(b => b.classList.toggle('hidden', !can(b.dataset.perm)));
+  $('#tab-org').classList.toggle('ro', !can('org.edit'));
+  document.querySelectorAll('.btn-refresh').forEach(b => b.classList.toggle('hidden', !can('data.refresh')));
+  $('#tkNew').classList.toggle('hidden', !can('task.create'));
+  $('#undo').classList.toggle('hidden', ME.role === 'ceo');
+  // 평가 화면: 팀원은 업무 지시만
+  document.querySelectorAll('#orgView [data-v="home"], #orgView [data-v="score"]').forEach(b => b.classList.toggle('hidden', !can('score.view')));
+  if (!can('score.view') && ['home', 'score'].includes(orgView)) setOrgView('tasks');
+  $('#whoAmI').innerHTML = `<button type="button" class="ghost who-btn" title="비밀번호 바꾸기"><b>${esc(ME.name)}</b> · ${esc(ROLE_NAME[ME.role])}${ME.dept ? ' · ' + esc(deptName(ME.dept)) : ''}</button>`;
+  $('#whoAmI').querySelector('button').onclick = changeMyPw;
+  $('#logout').classList.remove('hidden');
+}
+function changeMyPw(){
+  const fm = $('#dlgForm');
+  fm.innerHTML = `<h3>내 비밀번호 바꾸기</h3><label for="mp1">새 비밀번호 (8자 이상)</label><input id="mp1" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="mp2">한 번 더</label><input id="mp2" type="password" autocomplete="new-password" required><div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">바꾸기</button></div></div>`;
+  fm.onsubmit = async ev => { if (ev.submitter && ev.submitter.value === 'cancel') return; ev.preventDefault();
+    if ($('#mp1').value !== $('#mp2').value) { toast('두 비밀번호가 다릅니다'); return; }
+    const {error} = await SBC.auth.updateUser({password: $('#mp1').value}); if (error) { toast(error.message); return; } $('#dlg').close(); toast('비밀번호를 바꿨습니다'); };
+  $('#dlg').showModal();
+}
+$('#logout').onclick = async () => { await SBC.auth.signOut(); location.reload(); };
+let setupMode = false;
+async function showLogin(msg){
+  $('#login').classList.remove('hidden');
+  $('#loginErr').textContent = msg || '';
+  $('#loginDesc').textContent = '확인 중…'; $('#lgBtn').disabled = true;
+  try { setupMode = !!(await callFn('portal-admin', {action: 'status'})).needsSetup; } catch (e) { setupMode = false; }
+  ['#lgName', '#lgNameL', '#lgPw2', '#lgPw2L'].forEach(s => $(s).classList.toggle('hidden', !setupMode));
+  $('#loginDesc').textContent = setupMode ? '처음 사용입니다. 관리자 계정을 만드세요(이 계정으로 다른 사람 계정을 만듭니다).' : '발급받은 아이디와 비밀번호로 로그인하세요.';
+  $('#lgBtn').textContent = setupMode ? '관리자 계정 만들기' : '로그인'; $('#lgBtn').disabled = false;
+  $('#lgId').focus();
+}
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const id = $('#lgId').value.trim(), pw = $('#lgPw').value;
+  $('#lgBtn').disabled = true; $('#loginErr').textContent = '';
+  try {
+    if (setupMode) {
+      if (pw.length < 8) throw new Error('비밀번호는 8자 이상');
+      if (pw !== $('#lgPw2').value) throw new Error('두 비밀번호가 다릅니다');
+      await callFn('portal-admin', {action: 'bootstrap', login: id, name: $('#lgName').value.trim() || id, password: pw});
+    }
+    const {error} = await SBC.auth.signInWithPassword({email: `${id.toLowerCase()}@${CFG.loginDomain}`, password: pw});
+    if (error) throw new Error(/Invalid login/i.test(error.message) ? '아이디 또는 비밀번호가 맞지 않습니다' : error.message);
+    $('#login').classList.add('hidden');
+    await enter();
+  } catch (err) { $('#loginErr').textContent = err.message; }
+  finally { $('#lgBtn').disabled = false; }
+};
+async function enter(){
+  const {data: {user}} = await SBC.auth.getUser();
+  const {data: prof} = await SBC.from('portal_profiles').select('*').eq('user_id', user.id).maybeSingle();
+  if (!prof || !prof.active) { await SBC.auth.signOut(); return showLogin('포털 사용 권한이 없는 계정입니다. 관리자에게 문의하세요.'); }
+  if (prof.role === 'system') { await SBC.auth.signOut(); return showLogin('수집 PC 계정은 화면 로그인에 쓰지 않습니다.'); }
+  skeleton($('#kpis'), 5); skeleton($('#evDonuts'), 5);
+  $('#kpis').setAttribute('aria-busy', 'true');
+  setSave('불러오는 중…');
+  try { ORG = normalize({}); computeMe(prof); await loadOrg(); computeMe(prof); }
+  catch (e) { setSave('불러오지 못했습니다 — ' + e.message, 'err'); return; }
+  applyPerms();
+  rpc('portal_touch', {}).catch(() => {});
+  setSave('저장됨');
+  const goHash = () => { const h = location.hash.slice(1), b = document.querySelector(`#tabs [data-tab="${h}"]`); if (b && !b.classList.contains('hidden') && h !== tab) b.click(); };
+  window.addEventListener('hashchange', goHash); goHash();
+  await loadData().catch(e => { booting = false; toast('데이터를 불러오지 못했습니다: ' + e.message); renderAll(); });
+  $('#kpis').removeAttribute('aria-busy');
+  refreshStatus();
+  // 다른 사람이 바꾼 내용을 1분마다 받아 온다 (입력 중이거나 저장 대기 중이면 건너뜀)
+  setInterval(async () => {
+    if (saving || $('#saveState').classList.contains('dirty') || document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.closest('[contenteditable="true"],input,textarea,select'))) return;
+    const before = BASE; await loadOrg().catch(() => {}); if (BASE !== before) renderAll();
+  }, 60000);
+}
+(async () => {
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  try {
+    CFG = await fetch('config.json', {cache: 'no-store'}).then(r => r.json());
+    SBC = supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {auth: {persistSession: true, autoRefreshToken: true}});
+  } catch (e) { setSave('설정 파일(config.json)을 읽지 못했습니다', 'err'); return; }
+  const {data: {session}} = await SBC.auth.getSession();
+  if (session) await enter(); else showLogin();
+})();
+}
