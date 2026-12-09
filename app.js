@@ -1385,7 +1385,7 @@ const CMX = (() => {
   ];
   const KIND_RE = [['전화', /전화|통화|콜\b|연락\s*옴|연락\s*드림/], ['방문', /방문|매장에서|현장|들러|들렀|찾아/], ['카톡·문자', /카톡|카카오|문자|메시지|톡으로/], ['회의', /회의|미팅|간담회|면담|만나|만남/]];
   const FOLLOW = /하기로|할\s*예정|예정이|예정임|까지\s*(?:전달|처리|확인|회신|보내|안내|해결|방문|교체|수리|발송|정리)|드리기로|전달하|처리하|확인하겠|확인\s*후|조치|해\s*드리|해드리|보내기로|진행하기로|검토하|회신|안내하기로|방문하기로|요청하기로|접수하|공유하기로|하겠다고|하겠음|해야\s*함|해야\s*한다|필요\s*조치|할\s*것$/;
-  const REQ = /요청|부탁|해\s*달라|해달라|해\s*주(?:세요|면|길|었으면)|원하|원함|문의|불만|건의|필요(?:하다|함|해|하심)|안\s*된다|안\s*됨|안\s*돼|고장|문제|어렵다|어려움|힘들|걱정|바람|희망|궁금|질문/;
+  const REQ = /요청|부탁|해\s*달라|해달라|해\s*주(?:세요|면|길|었으면)|원하|원함|문의|불만|건의|필요(?:하다|함|해|하심)|안\s*된다|안\s*됨|안\s*돼|고장|문제|어렵다|어려움|힘들|걱정|바람|희망|궁금|질문|부족|모자라|떨어졌|떨어져|줄었|줄어|감소|늦어|늦게|지연|안\s*와|안\s*옴|못\s*받|그만둬|그만뒀|그만둔|불편|아프|다쳤/;
   const DONE = /완료|해결(?:됨|했|완료)|처리(?:됨|했|완료)|마무리/;
   const WD = '일월화수목금토';
   const nk = n => String(n || '').replace(/\(직\)|생활맥주|[()\s]/g, '').replace(/점$/, '').toLowerCase();
@@ -1440,7 +1440,7 @@ const CMX = (() => {
     const store = o.store || findStore(all, o.stores || []);
     const status = fol.length ? (DONE.test(fol.join(' ')) && !/예정|하기로|까지/.test(fol.join(' ')) ? '완료' : '진행중') : DONE.test(all) ? '완료' : req.length ? '확인 필요' : '완료';
     const head = (req[0] || fol[0] || etc[0] || '').replace(/(하셨|하심|했음|했다|함|요청함|요청하심)[.]?$/, '');
-    const title = `${store ? store.name.replace(/생활맥주|\(직\)|[()]/g, '').trim() + ' ' : ''}${kind} — ${topics[0] ? topics[0] + ' · ' : ''}${head.slice(0, 28)}${head.length > 28 ? '…' : ''}`;
+    const title = `${store ? store.name.replace(/생활맥주|\(직\)|[()]/g, '').trim() + ' ' : ''}${kind} — ${topics[0] ? topics[0] + ' · ' : ''}${head.length > 28 ? head.slice(0, 28).trim() + '…' : head}`;
     return {store, kind, topics, requests: req, followups: fol, etc, due, status, title};
   }
   function minutes(r){
