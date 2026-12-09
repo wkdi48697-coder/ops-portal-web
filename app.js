@@ -466,6 +466,32 @@ function risks(r, med, isCur){
   return out;
 }
 function sum(rows, k){ return rows.reduce((a, r) => a + (r[k] || 0), 0); }
+/* 대시보드 팀 평가 게이지 (새 화면 v2에만 자리가 있음) */
+function renderDashGauge(month){
+  const el = $('#dashGauge'); if (!el) return;
+  const dv = $('#fDept').value, t = $('#fType').value;
+  const teams = ORG.depts.filter(d => d.kind !== '지원' && (!dv || dv === '-' || d.id === dv) && (!t || d.kind === t));
+  const T = teams.map(d => ({d, T: scoreTeam(d, month)})).filter(x => x.T.total != null);
+  $('#dashGaugeSub').textContent = T.length ? `${month} · ${dv && dv !== '-' ? '선택한 팀' : T.length + '개 팀 평균'}` : month;
+  if (!T.length) { el.innerHTML = '<p class="g-empty">이 달 평가 점수가 아직 없습니다. 조직·R&R·KPI 탭의 팀 성적표에서 점수를 넣으면 여기에 보입니다.</p>'; return; }
+  const avg = T.reduce((a, x) => a + x.T.total, 0) / T.length, g = grade(avg), p = Math.max(0, Math.min(100, avg)) / 100;
+  const cx = 140, cy = 140, r = 104, L = Math.PI * r, ang = Math.PI * (1 - p), kx = cx + r * Math.cos(ang), ky = cy - r * Math.sin(ang);
+  const ticks = Array.from({length: 31}, (_, i) => { const a = Math.PI * (1 - i / 30), o = i % 5 ? 10 : 16, r1 = r + 18, r2 = r1 + o;
+    return `<line x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy - r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy - r2 * Math.sin(a)).toFixed(1)}" stroke="currentColor" stroke-opacity="${i / 30 <= p ? .9 : .28}" stroke-width="${i % 5 ? 1.4 : 2}" stroke-linecap="round"/>`; }).join('');
+  const sorted = T.slice().sort((a, b) => b.T.total - a.T.total), best = sorted[0], worst = sorted[sorted.length - 1], prov = T.some(x => x.T.missing);
+  el.innerHTML = `<svg class="gauge" viewBox="0 0 280 168" role="img" aria-label="팀 평가 ${avg.toFixed(1)}점 ${g[1]}등급">
+    ${ticks}
+    <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="currentColor" stroke-opacity=".14" stroke-width="16" stroke-linecap="round"/>
+    <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="url(#gGrad)" stroke-width="16" stroke-linecap="round" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}"/>
+    <defs><linearGradient id="gGrad" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor"/></linearGradient></defs>
+    <circle class="gk" cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="11" fill="var(--g-knob, #fff)" stroke="currentColor" stroke-width="4"/>
+    <text class="gnum" x="${cx}" y="${cy - 14}" text-anchor="middle" font-size="46" font-weight="700" fill="currentColor">${Math.round(avg)}</text>
+    <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-size="13" fill="currentColor" fill-opacity=".6">100점 중</text></svg>
+    <div class="g-grade"><span class="gr g-${g[1]}">${prov ? '잠정 ' : ''}${g[1]} · ${esc(g[2])}</span></div>
+    ${T.length > 1 ? `<dl class="g-ext"><div><dt>가장 높은 팀</dt><dd>${esc(best.d.name)} <b>${best.T.total.toFixed(1)}</b></dd></div><div><dt>가장 낮은 팀</dt><dd>${esc(worst.d.name)} <b>${worst.T.total.toFixed(1)}</b></dd></div></dl>` : ''}
+    <button type="button" class="g-link" id="dashGaugeGo">팀 성적표 보기</button>`;
+  $('#dashGaugeGo').onclick = () => { const b = document.querySelector('#tabs [data-tab="org"]'); if (b) { b.click(); setOrgView('score'); } };
+}
 function renderDash(){
   if (!DATA && booting) return;
   if (!DATA) { $('#dashEmpty').classList.remove('hidden'); $('#dashBody').classList.add('hidden'); return; }
@@ -515,6 +541,7 @@ function renderDash(){
     options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => ` ${c.dataset.label} ${won(c.raw)}원`}}},
       scales: {x: {grid: {display: false}, ticks: {color: css('--ink2')}}, y: {beginAtZero: true, grid: {color: css('--grid')}, border: {display: false}, ticks: {color: css('--ink3'), callback: v => eok(v)}}}}});
+  try { renderDashGauge(month); } catch (e) { console.warn(e); }
   // 담당자별
   const groups = [];
   ORG.depts.filter(d => d.kind !== '지원').forEach(d => {

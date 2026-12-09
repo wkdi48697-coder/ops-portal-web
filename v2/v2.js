@@ -168,7 +168,7 @@
       el.addEventListener('animationend', () => { el.classList.remove('v2-in'); el.style.animationDelay = ''; }, {once: true});
     });
     // 숫자
-    root.querySelectorAll('.kpi .val, .cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, .it .pts').forEach((el, i) => {
+    root.querySelectorAll('.kpi .val, .cell .v, .legend2 b, .dn svg text, #evRing svg text, #tkDonut svg text, #dashGauge .gnum, .it .pts').forEach((el, i) => {
       if (!once(el)) return;
       const tn = [...el.childNodes].find(n => n.nodeType === 3 && NUM.test(n.nodeValue));
       if (tn && !(el.tagName === 'text' && !/^\s*-?\d+(\.\d+)?\s*$/.test(tn.nodeValue))) countText(tn, Math.min(i, 12) * 30);
@@ -180,6 +180,8 @@
       else grow(el, Math.min(i, 30) * 18);
     });
     root.querySelectorAll('svg circle[stroke-dasharray]').forEach((c, i) => { if (once(c)) fill(c, Math.min(i, 12) * 40); });
+    root.querySelectorAll('#dashGauge path[stroke-dasharray]').forEach(c => { if (once(c)) fill(c, 100); });
+    root.querySelectorAll('#dashGauge .gk').forEach(k => { if (once(k)) k.animate([{opacity: 0, transform: 'scale(.4)'}, {opacity: 1, transform: 'scale(1)'}], {duration: 400, delay: 950, easing: EASE, fill: 'backwards'}); });
   }
 
   /* ---------- 화면이 다시 그려질 때 ---------- */

@@ -231,3 +231,19 @@ dialog[open]{animation:dlgIn .24s var(--ease-out)}
 .ai-store .up{background:color-mix(in srgb,var(--good) 22%,transparent);color:color-mix(in srgb,var(--good) 70%,var(--tone-dark-ink))}
 .ai-store .down{background:color-mix(in srgb,var(--crit) 22%,transparent);color:color-mix(in srgb,var(--crit) 70%,var(--tone-dark-ink))}
 @media(max-width:960px){.ai-fab{bottom:78px}}
+
+/* ---------- 팀 평가 게이지 ---------- */
+.grid-g{display:grid;grid-template-columns:minmax(300px,.75fr) minmax(0,1.6fr);gap:var(--gap);margin-bottom:var(--gap)}
+.grid-g>.card{margin-bottom:0}
+.gauge-card{background:var(--tone-dark);color:var(--tone-dark-ink);border:0;display:flex;flex-direction:column;--g-knob:var(--tone-dark)}
+.gauge-card .hint{color:var(--tone-dark-ink2)}
+#dashGauge{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding-top:8px}
+.gauge{width:min(300px,100%);height:auto;overflow:visible}
+.gauge text{font-family:inherit}
+.g-grade .gr{font-size:13px;padding:3px 12px}
+.g-ext{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin:6px 0 0;padding-top:12px;border-top:1px dashed color-mix(in srgb,currentColor 25%,transparent)}
+.g-ext dt{font-size:11.5px;color:var(--tone-dark-ink2)}.g-ext dd{margin:2px 0 0;font-size:13px;font-weight:600}.g-ext b{font-variant-numeric:tabular-nums}
+.g-link{align-self:flex-start;background:none!important;color:inherit!important;padding:0;min-height:0;text-decoration:underline;text-underline-offset:3px;font-weight:600;font-size:13px}
+.g-empty{color:var(--tone-dark-ink2);font-size:13px;text-align:center;max-width:260px}
+@media(max-width:1100px){.grid-g{grid-template-columns:1fr}}
+.gauge .gk{transform-box:fill-box;transform-origin:center}

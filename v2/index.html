@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..800&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="../app.css?v=20261209ai">
-<link rel="stylesheet" href="theme.css?v=3">
+<link rel="stylesheet" href="theme.css?v=4">
 <script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p='mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
 </head>
 <body>
@@ -68,18 +68,22 @@
     <div id="dashEmpty" class="empty hidden">아직 수집된 데이터가 없습니다. <b>데이터 연결</b> 탭에서 <b>지금 갱신</b>을 누르세요.</div>
     <div id="dashBody">
       <div class="kpis" id="kpis"></div>
-      <div class="grid2">
+      <div class="grid-g">
+        <div class="card gauge-card">
+          <div class="card-h"><h3>팀 평가 점수</h3><span class="hint" id="dashGaugeSub"></span></div>
+          <div id="dashGauge"></div>
+        </div>
         <div class="card">
           <div class="card-h"><h3>월별 매출 추이</h3><div class="legend" id="trendLegend"></div></div>
           <p class="desc" id="trendDesc"></p>
           <div class="fig" style="height:300px"><canvas id="cTrend"></canvas></div>
         </div>
-        <div class="card">
+      </div>
+      <div class="card">
           <div class="card-h"><h3>조직·담당자별 성과</h3></div>
           <p class="desc">선택한 달 기준. 일평균 증감은 점포당 하루 매출을 전월과 비교한 값입니다.</p>
           <div class="scroll"><table class="tbl" id="tPeople"></table></div>
         </div>
-      </div>
       <div class="card">
         <div class="card-h"><h3>주의 매장</h3><span class="pill" id="riskCount"></span></div>
         <p class="desc">일평균 매출이 전월보다 15% 이상 줄었거나, 동원 배송이 없거나 비율이 낮거나(구매 이탈 의심), 엑셀에 폐점위기·장기휴무로 표시된 매장입니다.</p>
@@ -349,7 +353,7 @@
 <script src="../chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="../app.js?v=20261209ai"></script>
-<script src="v2.js?v=3"></script>
+<script src="../app.js?v=20261209g"></script>
+<script src="v2.js?v=4"></script>
 </body>
 </html>
