@@ -333,3 +333,11 @@ pre.cm-body{font-family:inherit;margin:0;max-height:none;min-height:120px}
 button.rec{color:var(--crit)!important;border-color:var(--crit)!important;font-weight:700}
 #cmSetup summary{cursor:pointer}
 @media(max-width:700px){#cmForm .filters input[type=text]{width:100%}}
+/* ===== 녹음 ===== */
+.ce-rec{margin-top:16px;padding-top:12px;border-top:1px solid var(--grid)}
+.rec-time{font-variant-numeric:tabular-nums;font-weight:700;color:var(--crit);font-size:18px;min-width:64px}
+.rec-items{display:grid;gap:6px;margin-top:8px}
+.rec-item{display:grid;grid-template-columns:minmax(0,1.2fr) auto minmax(0,2fr) auto auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.rec-snip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag.ok{color:var(--gS);background:color-mix(in srgb,var(--gS) 12%,transparent);border-color:transparent}
+@media(max-width:700px){.rec-item{grid-template-columns:1fr auto}.rec-snip{grid-column:1/-1}}

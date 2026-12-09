@@ -1392,8 +1392,8 @@ const CMX = (() => {
     ['불만·갈등', /불만|항의|컴플레인|화가|화나|불편|서운|섭섭|불신|억울/],
   ];
   const KIND_RE = [['전화', /전화|통화|콜\b|연락\s*옴|연락\s*드림/], ['방문', /방문|매장에서|현장|들러|들렀|찾아/], ['카톡·문자', /카톡|카카오|문자|메시지|톡으로/], ['회의', /회의|미팅|간담회|면담|만나|만남/]];
-  const FOLLOW = /하기로|할\s*예정|예정이|예정임|까지\s*(?:전달|처리|확인|회신|보내|안내|해결|방문|교체|수리|발송|정리)|드리기로|전달하|처리하|확인하겠|확인\s*후|조치|해\s*드리|해드리|보내기로|진행하기로|검토하|회신|안내하기로|방문하기로|요청하기로|접수하|공유하기로|하겠다고|하겠음|해야\s*함|해야\s*한다|필요\s*조치|할\s*것$/;
-  const REQ = /요청|부탁|해\s*달라|해달라|해\s*주(?:세요|면|길|었으면)|원하|원함|문의|불만|건의|필요(?:하다|함|해|하심)|안\s*된다|안\s*됨|안\s*돼|고장|문제|어렵다|어려움|힘들|걱정|바람|희망|궁금|질문|부족|모자라|떨어졌|떨어져|줄었|줄어|감소|늦어|늦게|지연|안\s*와|안\s*옴|못\s*받|그만둬|그만뒀|그만둔|불편|아프|다쳤/;
+  const FOLLOW = /하기로|할\s*예정|예정이|예정임|까지\s*(?:전달|처리|확인|회신|보내|안내|해결|방문|교체|수리|발송|정리)|드리기로|전달하|처리하|확인하겠|확인\s*후|조치|해\s*드리|해드리|보내기로|진행하기로|검토하|회신|안내하기로|방문하기로|요청하기로|접수하|공유하기로|하겠다고|하겠음|해야\s*함|해야\s*한다|필요\s*조치|할\s*것$|겠습니다|겠어요|드릴게요|드릴께요|할게요|할께요|볼게요|해\s*볼게요|드리겠|보내드리|챙기겠|알아보겠|알아볼게요/;
+  const REQ = /요청|부탁|해\s*달라|해달라|해\s*주(?:세요|면|길|었으면)|원하|원함|문의|불만|건의|필요(?:하다|함|해|하심)|안\s*된다|안\s*됨|안\s*돼|고장|문제|어렵다|어려움|힘들|걱정|바람|희망|궁금|질문|부족|모자라|떨어졌|떨어져|줄었|줄어|감소|늦어|늦게|지연|안\s*와|안\s*옴|못\s*받|그만둬|그만뒀|그만둔|불편|아프|다쳤|안\s*나와|안\s*나옴|안\s*나온|안\s*나가|안\s*켜|꺼져|멈춰|멈췄|드립니다/;
   const DONE = /완료|해결(?:됨|했|완료)|처리(?:됨|했|완료)|마무리/;
   const WD = '일월화수목금토';
   const nk = n => String(n || '').replace(/\(직\)|생활맥주|[()\s]/g, '').replace(/점$/, '').toLowerCase();
@@ -1412,7 +1412,7 @@ const CMX = (() => {
     if ((m = s.match(/(\d{1,2})\s*일\s*(?:까지|에|중|전|오전|오후|저녁)/))) { const x = new Date(b.getFullYear(), b.getMonth(), +m[1]); if (x < b) x.setMonth(x.getMonth() + 1); return ymd(x); }
     if (/모레/.test(s)) { d.setDate(d.getDate() + 2); return ymd(d); }
     if (/내일/.test(s)) { d.setDate(d.getDate() + 1); return ymd(d); }
-    if (/오늘\s*(?:중|까지|안)/.test(s)) return ymd(d);
+    if (/오늘/.test(s)) return ymd(d);
     if ((m = s.match(/(다음\s*주|담주|차주|이번\s*주|금주)?\s*([일월화수목금토])요일/))) {
       const t = WD.indexOf(m[2]), cur = d.getDay(); let add;
       if (m[1] && /다음|담|차/.test(m[1])) add = (((8 - cur) % 7) || 7) + ((t + 6) % 7);   // 다음 주(월요일 시작) 그 요일
@@ -1436,7 +1436,9 @@ const CMX = (() => {
     const base = o.date || today();
     const sents = splitSent(text), req = [], fol = [], etc = [];
     let due = null;
+    const SMALL = /^(?:안녕하세요|안녕하십니까|감사합니다|고맙습니다|수고하세요|수고하셨습니다|네|예|아|음|그렇군요|그러셨군요|알겠습니다|여보세요)[\s,.!?~]*(?:점주님|사장님)?[\s,.!?~]*$/;
     for (const s of sents) {
+      if (SMALL.test(s.replace(/^(?:(?:네|예|아|음|어|그럼)[,\s]+)+/, '')) || /^(?:안녕하세요|여보세요)[,\s]+(?:점주님|사장님)?[,\s]*(?:본사|생활맥주)/.test(s)) continue;
       if (FOLLOW.test(s)) { fol.push(s); const dd = parseDue(s, base); if (dd && (!due || dd < due)) due = dd; }
       else if (REQ.test(s)) req.push(s);
       else etc.push(s);
@@ -1536,6 +1538,7 @@ async function renderComms(force){
       `<tr><td colspan="8" class="hint l">이 기간 기록이 없습니다.${can('comms.sync') ? ' ‘+ 소통 기록’으로 통화·방문 내용을 남기세요. 말로 입력하고 ‘자동 정리’를 누르면 회의록이 됩니다.' : ''}</td></tr>`) + '</tbody>';
   $('#cmTbl').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => showComm(tr.dataset.id); tr.onkeydown = e => { if (e.key === 'Enter') showComm(tr.dataset.id); }; });
   if (can('comms.reportview')) renderCmReports();
+  renderRecordings();
 }
 async function showComm(id){
   const {data: r} = await SBC.from('portal_comms').select('*').eq('id', id).maybeSingle();
@@ -1552,11 +1555,12 @@ async function showComm(id){
 }
 /* ---- 작성 화면 ---- */
 let REC = null;
-function openCommEditor(r){
+function openCommEditor(r, pre){
   const stores = DATA ? DATA.stores.filter(s => s.status === '운영' && (can('view.all') || inTeam(s))).sort((a, b) => a.name.localeCompare(b.name, 'ko')) : [];
   CM.edit = {id: r ? r.id : null, store_id: r ? r.store_id : (stores.length === 1 ? stores[0].id : ''), date: r ? r.date : today(), kind: r ? r.kind || '' : '', raw: r ? (r.raw || '') : '',
     requests: r ? r.requests || '' : '', followup: r ? r.followup || '' : '', due: r ? r.due || '' : '', status: r ? r.status || '진행중' : '진행중', title: r ? r.title || '' : '', topics: r ? r.topics || [] : [], etc: []};
   const E = CM.edit;
+  if (pre && pre.rec) Object.assign(E, {store_id: pre.rec.store_id, date: pre.rec.date || today(), kind: pre.rec.kind || '', raw: pre.rec.transcript || '', recId: pre.rec.id});
   $('#cmMain').classList.add('hidden'); $('#cmSetup').classList.add('hidden'); $('#cmForm').classList.remove('hidden');
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   $('#cmForm').innerHTML = `<div class="card q-head" style="grid-template-columns:auto 1fr"><button type="button" class="ghost" id="cmBack">← 목록</button><div class="q-title"><h3>${r ? '소통 기록 고치기' : '새 소통 기록'}</h3><div class="hint">통화·방문·카톡 내용을 편하게 적거나 말로 넣고 <b>자동 정리</b>를 누르면 회의록 형식으로 정리됩니다. 외부 AI 없이 이 화면에서 정리합니다.</div></div></div>
@@ -1575,6 +1579,14 @@ function openCommEditor(r){
           <button type="button" id="ceOrg">자동 정리</button>
           <span class="hint" id="ceMicHint">${SR ? '말로 입력은 휴대폰·브라우저의 음성 인식을 씁니다. 키보드의 마이크 버튼도 됩니다.' : '휴대폰 키보드의 마이크 버튼으로 말해서 넣을 수 있습니다.'}</span>
         </div>
+        ${r || (pre && pre.rec) ? '' : `<div class="ce-rec">
+          <div class="card-h"><b>녹음으로 남기기</b><span class="hint">녹음하면 수집 PC가 텍스트로 바꿔 ‘녹음 → 회의록’에 올려 줍니다</span></div>
+          <div class="filters" style="margin:8px 0 0">
+            <button type="button" id="recBtn">● 녹음 시작</button><span class="rec-time hidden" id="recTime" aria-live="polite">00:00</span>
+            <label class="btn-like ghost-like">녹음 파일 올리기<input type="file" id="recFile" accept="audio/*,.m4a,.mp3,.wav,.amr,.3gp,.aac,.ogg,.webm" class="hidden"></label>
+          </div>
+          <p class="hint" id="recHint" style="margin:6px 0 0">녹음 중에는 화면을 켜 두세요. 점주님께 “기록을 위해 녹음하겠습니다”라고 먼저 알려 주세요. 휴대폰 통화 녹음 파일도 올릴 수 있습니다.</p>
+        </div>`}
       </div>
       <div class="card">
         <div class="card-h"><h3>정리 결과</h3><span class="hint">고쳐서 저장할 수 있습니다</span></div>
@@ -1630,13 +1642,99 @@ function openCommEditor(r){
     const body = CMX.minutes({date: E.date, kind: E.kind || '기타', storeName: st.name, owner: ME.name, topics: E.topics, requests: lines(E.requests), followups: lines(E.followup), etc: E.etc, due: E.due, status: E.status}) + (E.raw.trim() ? `\n\n— 원문 —\n${E.raw.trim()}` : '');
     if (!E.topics.length) E.topics = CMX.organize([E.raw, E.requests, E.followup].join('\n'), {stores: []}).topics;
     $('#ceSave').disabled = true;
-    try { await rpc('portal_comm_save', {p: {id: E.id, store_id: st.id, date: E.date, kind: E.kind || '기타', title: E.title, requests: lines(E.requests).join(' / '), followup: lines(E.followup).join(' / '), due: E.due || null, status: E.status, body, raw: E.raw, topics: E.topics}}); toast('저장했습니다'); close(); }
+    try { const sv = await rpc('portal_comm_save', {p: {id: E.id, store_id: st.id, date: E.date, kind: E.kind || '기타', title: E.title, requests: lines(E.requests).join(' / '), followup: lines(E.followup).join(' / '), due: E.due || null, status: E.status, body, raw: E.raw, topics: E.topics}});
+      if (E.recId) await rpc('portal_rec_mark', {p_id: E.recId, p_status: 'saved', p_comm: sv.id}).catch(() => {});
+      toast('저장했습니다'); close(); }
     catch (e) { toast('저장하지 못했습니다: ' + e.message); $('#ceSave').disabled = false; }
   };
   if ($('#ceDel')) $('#ceDel').onclick = async () => { if (!confirm('이 기록을 지울까요? 되돌릴 수 없습니다.')) return; try { await rpc('portal_comm_delete', {p_id: E.id}); toast('지웠습니다'); close(); } catch (e) { toast(e.message); } };
+  if ($('#recBtn')) bindRecorder(() => { const st = val(); return st ? {store_id: st.id, kind: E.kind, date: E.date} : null; });
   prev(); window.scrollTo(0, 0);
+  if (pre && pre.rec) { $('#ceOrg').click(); $('#ceMsg').textContent = '녹음에서 바꾼 글을 자동 정리했습니다. 확인하고 저장하세요 · ' + $('#ceMsg').textContent; }
 }
 $('#cmNew').onclick = () => openCommEditor(null);
+
+/* ---- 녹음: 휴대폰에서 녹음 → 비공개 저장소 → 수집 PC가 텍스트로 (외부 API 없음) ---- */
+let MR = null;
+function recExt(t){ t = t || ''; return /mp4|m4a|aac/.test(t) ? 'm4a' : /ogg/.test(t) ? 'ogg' : /mpeg|mp3/.test(t) ? 'mp3' : /wav/.test(t) ? 'wav' : /amr/.test(t) ? 'amr' : /3gp/.test(t) ? '3gp' : 'webm'; }
+async function recUpload(blob, meta, dur, fname){
+  const hint = $('#recHint');
+  if (blob.size > 50 * 1024 * 1024) { toast('50MB가 넘는 파일은 올릴 수 없습니다 (약 3시간 넘는 녹음)'); return false; }
+  const ext = fname && /\.([a-z0-9]{2,4})$/i.test(fname) ? fname.match(/\.([a-z0-9]{2,4})$/i)[1].toLowerCase() : recExt(blob.type);
+  const path = `${ME.user_id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  if (hint) hint.textContent = `올리는 중… (${(blob.size / 1e6).toFixed(1)}MB)`;
+  const {error} = await SBC.storage.from('portal-audio').upload(path, blob, {contentType: blob.type || 'application/octet-stream', upsert: false});
+  if (error) {
+    if (hint) { hint.innerHTML = `올리지 못했습니다(${esc(error.message)}). 신호가 좋은 곳에서 <button type="button" class="ghost" id="recRetry">다시 올리기</button> 또는 <a id="recSave" download="녹음.${ext}">휴대폰에 저장</a>`;
+      $('#recSave').href = URL.createObjectURL(blob); $('#recRetry').onclick = () => recUpload(blob, meta, dur, fname); }
+    return false;
+  }
+  try { await rpc('portal_rec_create', {p: {...meta, path, mime: blob.type, size: blob.size, duration: dur ? Math.round(dur) : null}}); }
+  catch (e) { SBC.storage.from('portal-audio').remove([path]).catch(() => {}); toast('녹음을 등록하지 못했습니다: ' + e.message); return false; }
+  if (hint) hint.textContent = '올렸습니다. 수집 PC가 텍스트로 바꾸면(보통 녹음 길이의 절반 정도) 점주 소통 탭의 ‘녹음 → 회의록’에 뜹니다. 이 화면은 닫아도 됩니다.';
+  toast('녹음을 올렸습니다'); return true;
+}
+function bindRecorder(getMeta){
+  const btn = $('#recBtn'), tm = $('#recTime');
+  $('#recFile').onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; const m = getMeta(); if (!m) { toast('매장을 먼저 고르세요'); return; } await recUpload(f, {...m, kind: m.kind || '전화'}, null, f.name); };   // 파일은 보통 통화 녹음
+  btn.onclick = async () => {
+    if (MR) { MR.stop(); return; }
+    const meta = getMeta(); if (!meta) { toast('매장을 먼저 고르세요'); $('#ceStore').focus(); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast('이 브라우저는 녹음을 지원하지 않습니다. 휴대폰 녹음 앱으로 녹음한 뒤 ‘녹음 파일 올리기’를 쓰세요.'); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); }
+    catch (e) { toast('마이크 사용을 허용해 주세요'); return; }
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const rec = new MediaRecorder(stream, mime ? {mimeType: mime, audioBitsPerSecond: 32000} : {audioBitsPerSecond: 32000});
+    const chunks = [], t0 = Date.now();
+    let wake = null; const lockOn = async () => { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; } };
+    const vis = () => { if (document.visibilityState === 'visible' && MR) lockOn(); };
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); tm.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }, 1000);
+    rec.onstop = async () => {
+      clearInterval(tick); stream.getTracks().forEach(t => t.stop()); if (wake) wake.release().catch(() => {}); document.removeEventListener('visibilitychange', vis);
+      window.onbeforeunload = null; MR = null; btn.textContent = '● 녹음 시작'; btn.classList.remove('rec'); tm.classList.add('hidden');
+      const blob = new Blob(chunks, {type: rec.mimeType || mime || 'audio/webm'});
+      if (blob.size < 2000) { toast('녹음된 소리가 없습니다'); return; }
+      btn.disabled = true; await recUpload(blob, {...meta, kind: meta.kind || '방문'}, (Date.now() - t0) / 1000); btn.disabled = false;   // 매장에서 녹음 = 방문
+    };
+    rec.start(10000); MR = rec; lockOn(); document.addEventListener('visibilitychange', vis);
+    window.onbeforeunload = () => '녹음 중입니다';
+    btn.textContent = '■ 녹음 끝내고 올리기'; btn.classList.add('rec'); tm.classList.remove('hidden'); tm.textContent = '00:00';
+    $('#recHint').textContent = '녹음 중… 화면을 켜 둔 채로 두세요. 끝나면 위 버튼을 누르면 바로 올라갑니다.';
+  };
+}
+/* ---- 녹음 → 회의록 대기 목록 (점주 소통 탭 위) ---- */
+let recPoll = null;
+async function renderRecordings(){
+  const box = $('#cmRecs'); if (!box) return;
+  let rows = [], agent = null;
+  try {
+    rows = await selAll('portal_recordings', 'id, store_id, store_name, kind, date, status, size, duration, transcript, error, owner, created_by, audio_deleted, created_at, updated_at', b => b.neq('status', 'saved').order('created_at', {ascending: false}).limit(50));
+    const {data} = await SBC.from('portal_meta').select('doc').eq('key', 'agent').maybeSingle(); agent = data && data.doc;
+  } catch (e) { box.classList.add('hidden'); return; }
+  box.classList.toggle('hidden', !rows.length);
+  clearTimeout(recPoll);
+  if (!rows.length) return;
+  const off = !agent || ago(agent.heartbeat) > 180, noW = agent && agent.whisper && agent.whisper.ready === false;
+  const S = {queued: ['warn', '변환 대기'], transcribing: ['', '텍스트로 바꾸는 중…'], done: ['ok', '변환 완료'], error: ['crit', '실패']};
+  const mm = s => s ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : '';
+  box.innerHTML = `<div class="card-h"><h3>녹음 → 회의록</h3><span class="hint">${off ? '<span class="down">수집 PC가 꺼져 있어 변환이 멈춰 있습니다</span>' : noW ? '<span class="down">수집 PC에 음성 인식이 아직 설치되지 않았습니다</span>' : '수집 PC가 차례로 텍스트로 바꿉니다 (외부 전송 없음)'}</span></div>
+    <div class="rec-items">${rows.map(r => `<div class="rec-item" data-id="${esc(r.id)}"><div><b>${esc(r.store_name || '')}</b> <span class="hint">${esc(r.owner || '')} · ${esc(kst(r.created_at).slice(5))}${r.duration ? ' · ' + mm(+r.duration) : r.size ? ` · ${(r.size / 1e6).toFixed(1)}MB` : ''}</span></div>
+      <span class="tag ${S[r.status][0]}">${S[r.status][1]}</span>
+      ${r.status === 'done' ? `<span class="hint rec-snip">${esc((r.transcript || '').slice(0, 60))}…</span><button type="button" data-a="make">회의록 만들기</button>` : r.status === 'error' ? `<span class="hint rec-snip">${esc(r.error || '')}</span>${r.audio_deleted ? '' : '<button type="button" class="ghost" data-a="retry">다시 시도</button>'}` : '<span class="rec-snip"></span>'}
+      ${r.created_by === ME.user_id || can('comms.setup') ? '<button type="button" class="ghost" data-a="del" aria-label="녹음 지우기">지우기</button>' : ''}</div>`).join('')}</div>`;
+  box.querySelectorAll('.rec-item button').forEach(b => b.onclick = async () => {
+    const id = b.closest('.rec-item').dataset.id, r = rows.find(x => x.id === id);
+    if (b.dataset.a === 'make') return openCommEditor(null, {rec: r});
+    try {
+      if (b.dataset.a === 'retry') { await rpc('portal_rec_mark', {p_id: id, p_status: 'retry', p_comm: null}); toast('다시 변환합니다'); }
+      if (b.dataset.a === 'del') { if (!confirm('이 녹음(과 변환된 글)을 지울까요?')) return; const x = await rpc('portal_rec_mark', {p_id: id, p_status: 'delete', p_comm: null}); if (x.path) SBC.storage.from('portal-audio').remove([x.path]).catch(() => {}); toast('지웠습니다'); }
+    } catch (e) { toast(e.message); }
+    renderRecordings();
+  });
+  if (rows.some(r => ['queued', 'transcribing'].includes(r.status))) recPoll = setTimeout(() => { if (tab === 'comms' && !CM.edit) renderRecordings(); }, 20000);
+}
 ['#cmFrom', '#cmTo', '#cmState'].forEach(s => $(s).onchange = () => renderComms());
 $('#cmQ').oninput = () => { clearTimeout($('#cmQ')._t); $('#cmQ')._t = setTimeout(() => renderComms(), 250); };
 $('#cmPull').onclick = async () => {
