@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="app.css?v=20261209feat">
 <link rel="stylesheet" href="theme.css?v=20261209feat">
 <link rel="stylesheet" href="motion.css?v=20261209feat">
-<link rel="stylesheet" href="features.css?v=20261210sort">
+<link rel="stylesheet" href="features.css?v=20261211menu">
 <link rel="stylesheet" href="drafts/drafts.css?v=20261211all">
 <link rel="stylesheet" href="drafts/lab.css?v=20261211all">
 <script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p='mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
@@ -298,6 +298,11 @@
       <div class="scroll"><table class="tbl" id="usTbl"></table></div>
     </div>
     <div class="card">
+      <div class="card-h"><h3>메뉴 보기 권한</h3></div>
+      <p class="desc">직급마다 왼쪽 메뉴에 무엇을 보여 줄지 정합니다. 사람마다 따로 정하려면 위 계정 표의 ‘메뉴’를 누르세요. 관리자·본부장만 바꿀 수 있고, 바꾸면 바로 저장되어 다음 접속부터(이미 접속한 사람은 1분 안에) 반영됩니다. 관리자·본부장은 늘 모든 메뉴를 봅니다.</p>
+      <div class="scroll"><table class="tbl perm-tbl menu-tbl" id="menuRoles"></table></div>
+    </div>
+    <div class="card">
       <div class="card-h"><h3>직급별 권한 (가이드라인)</h3></div>
       <p class="desc">실제 제한은 슈퍼베이스가 저장할 때마다 검사합니다. 화면의 버튼도 같은 규칙으로 숨겨집니다.</p>
       <div class="scroll"><table class="tbl perm-tbl" id="permTbl"></table></div>
@@ -356,7 +361,7 @@
 <script src="chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=20261211all"></script>
+<script src="app.js?v=20261211menu"></script>
 <script src="drafts/base.js?v=20261211all"></script>
 <script src="drafts/a.js?v=20261211all"></script>
 <script src="drafts/b.js?v=20261211all"></script>

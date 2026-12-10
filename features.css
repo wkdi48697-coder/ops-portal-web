@@ -159,3 +159,15 @@
 @keyframes sortIn{from{opacity:0;transform:translateY(4px)}}
 @media(max-width:700px){.sort-seg{order:3;width:100%;margin:6px 0 0}.sort-seg button{flex:1;padding:4px 6px}}
 @media(prefers-reduced-motion:reduce){#tStores tbody tr{animation:none}}
+
+/* 메뉴 보기 권한 (설정) */
+.menu-tbl td, .menu-tbl th { text-align: center; }
+.menu-tbl .mn-ck { display: inline-flex; padding: 4px; cursor: pointer; }
+.menu-tbl .mn-ck input { width: 18px; height: 18px; accent-color: var(--c1); cursor: pointer; }
+.menu-tbl .mn-ck input:disabled { cursor: not-allowed; }
+.mn-btn { padding: 4px 10px; font-size: 12.5px; white-space: nowrap; }
+.mn-btn.own { border-color: var(--c1); color: var(--c1); font-weight: 600; }
+.mn-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mn-chip { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 7px 12px; }
+.mn-chip input { width: 16px; height: 16px; margin: 0; accent-color: var(--c1); }
+.mn-chip:has(input:not(:checked)) { opacity: .55; text-decoration: line-through; }

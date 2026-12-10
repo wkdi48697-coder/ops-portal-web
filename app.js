@@ -82,6 +82,8 @@ function normalize(o){
   o.scores = o.scores || {};   // {월: {조직id: {v: {KPI id: 점수}, note, locked}}}
   o.tasks = o.tasks || [];     // 업무 지시
   o.targets = o.targets && typeof o.targets === 'object' ? o.targets : {};   // 매장 월 매출 목표 {월: {매장id: 원}} — 본부장이 정함
+  const mn = o.menus && typeof o.menus === 'object' ? o.menus : {};   // 메뉴 보기: {roles: {직급: [숨길 메뉴]}, users: {계정id: [숨길 메뉴]}} — 관리자·본부장이 정함
+  o.menus = {roles: mn.roles && typeof mn.roles === 'object' ? mn.roles : {}, users: mn.users && typeof mn.users === 'object' ? mn.users : {}};
   return o;
 }
 function setSave(t, cls){ const e = $('#saveState'); e.textContent = t; e.className = 'save-state ' + (cls || ''); }
@@ -98,7 +100,7 @@ function scheduleSave(){
   saveTimer = setTimeout(saveNow, 500);
 }
 // 마지막으로 받은 판(BASE)과 지금(ORG)의 차이만 슈퍼베이스에 보낸다. 권한 밖의 변경은 서버가 막는다.
-const STRUCT = o => ({title: o.title, goal: o.goal, grades: o.grades, cats: o.cats, people: o.people, depts: o.depts, draftApplied: !!o.draftApplied, source: o.source, targets: o.targets || {}});
+const STRUCT = o => ({title: o.title, goal: o.goal, grades: o.grades, cats: o.cats, people: o.people, depts: o.depts, draftApplied: !!o.draftApplied, source: o.source, targets: o.targets || {}, menus: o.menus || {roles: {}, users: {}}});
 let saving = false;
 async function saveNow(){
   if (saving) { scheduleSave(); return; }
@@ -158,6 +160,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
 });
 function renderAll(){
   if (!ORG) return;
+  if (ME && applyMenus()) return;   // 지금 화면이 숨김 메뉴면 첫 메뉴로 옮기고 그쪽에서 다시 그림
   if (tab === 'dash') renderDash();
   if (tab === 'org') renderOrgTab();
   if (tab === 'assign') renderBoard();
@@ -1848,11 +1851,13 @@ const PERM_GUIDE = [
   ['점주 소통 기록 쓰기·노션 가져오기', '○', '○', '–', '자기 조직 매장', '자기 매장'],
   ['노션 연결·소통 보고서 만들기', '○', '○', '보고서 보기', '–', '–'],
   ['계정 만들기·권한 바꾸기', '○', '○ (관리자 계정 제외)', '–', '–', '–'],
+  ['메뉴 보기 권한 정하기(직급별·사람별)', '○', '○', '–', '–', '–'],
 ];
 let USERS = [];
 async function renderSettings(){
   $('#permTbl').innerHTML = `<thead><tr><th class="l">기능</th><th>관리자</th><th>본부장</th><th>대표</th><th>팀장</th><th>팀원</th></tr></thead><tbody>${PERM_GUIDE.map(r => `<tr><td class="l">${esc(r[0])}</td>${r.slice(1).map(c => `<td>${c === '○' ? '<b class="up">○</b>' : c === '–' ? '<span class="hint">–</span>' : esc(c)}</td>`).join('')}</tr>`).join('')}
     <tr><td class="l" colspan="6" style="white-space:normal"><span class="hint">특수 조직: 데스크오퍼레이션 소속(팀장·팀원)은 모든 매장을 보고 인건비·인사·근태·A/S·미수금을 입력합니다. 운영감찰교육팀 소속은 모든 매장을 보고 QSC·감찰 점수를 입력하며, 각 팀 평가의 QSC·감찰 항목 점수를 넣을 수 있습니다. ‘수집 PC’ 직급은 데이터 갱신 전용 계정입니다(화면 로그인 불가).</span></td></tr></tbody>`;
+  renderMenuRoles();
   const alive = AGENT && ago(AGENT.heartbeat) < 180;
   $('#sysFacts').innerHTML = `<dt>수집 PC</dt><dd>${AGENT ? `${alive ? '<b class="up">켜짐</b>' : '<b class="down">꺼짐</b>'} · ${esc(AGENT.host || '')} · 마지막 신호 ${esc(AGENT.heartbeat || '')}` : '아직 연결된 적 없음 — 수집 PC에서 수집PC_계정등록.bat → 수집PC_실행.bat'}</dd>
     <dt>매일 자동 갱신</dt><dd>${esc((AGENT && AGENT.dailyTime) || '–')}${AGENT && AGENT.lastDaily ? ' · 마지막 ' + esc(AGENT.lastDaily) : ''}</dd>
@@ -1860,16 +1865,62 @@ async function renderSettings(){
   try { USERS = (await callFn('portal-admin', {action: 'list'})).users || []; } catch (e) { $('#usTbl').innerHTML = `<tr><td class="hint">${esc(e.message)}</td></tr>`; return; }
   const pOpts = sel => '<option value="">— 연결 안 함 —</option>' + ORG.people.map(p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)} · ${esc(deptName(p.dept))}</option>`).join('');
   const rOpts = sel => Object.entries(ROLE_NAME).filter(([k]) => k !== 'admin' || ME.role === 'admin' || sel === 'admin').map(([k, n]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${n}</option>`).join('');
-  $('#usTbl').innerHTML = `<thead><tr><th class="l">이름</th><th class="l">아이디</th><th class="l">직급</th><th class="l">연결 담당자 (소속 조직)</th><th>사용</th><th class="l">최근 로그인</th><th></th></tr></thead><tbody>` +
+  $('#usTbl').innerHTML = `<thead><tr><th class="l">이름</th><th class="l">아이디</th><th class="l">직급</th><th class="l">연결 담당자 (소속 조직)</th><th class="l">메뉴</th><th>사용</th><th class="l">최근 로그인</th><th></th></tr></thead><tbody>` +
     USERS.map(u => `<tr data-u="${esc(u.user_id)}"><td class="l"><input type="text" value="${esc(u.name)}" data-f="name" aria-label="이름"></td><td class="l">${esc(u.login)}</td>
       <td class="l"><select data-f="role" aria-label="직급">${rOpts(u.role)}</select></td><td class="l"><select data-f="person" aria-label="연결 담당자">${pOpts(u.person)}</select></td>
+      <td class="l mn-td">${menuCell(u)}</td>
       <td><input type="checkbox" data-f="active" ${u.active ? 'checked' : ''} aria-label="사용"></td><td class="l hint">${u.last_login ? esc(kst(u.last_login)) : '–'}</td>
       <td><button type="button" class="ghost" data-reset>비밀번호 초기화</button></td></tr>`).join('') + '</tbody>';
   $('#usTbl').querySelectorAll('[data-f]').forEach(el => el.onchange = async () => {
     const uidv = el.closest('tr').dataset.u, f = el.dataset.f, v = f === 'active' ? el.checked : el.value;
-    try { await callFn('portal-admin', {action: 'update', user_id: uidv, [f]: v}); toast('저장했습니다'); } catch (e) { toast(e.message); renderSettings(); }
+    try { await callFn('portal-admin', {action: 'update', user_id: uidv, [f]: v}); const u = USERS.find(x => x.user_id === uidv); if (u) u[f] = v; if (f === 'role') refreshMenuCells(); toast('저장했습니다'); } catch (e) { toast(e.message); renderSettings(); }
   });
   $('#usTbl').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => resetPw(b.closest('tr').dataset.u));
+  $('#usTbl').querySelectorAll('[data-menu]').forEach(b => b.onclick = () => editUserMenu(b.closest('tr').dataset.u));
+}
+/* 메뉴 보기 권한 — 직급 기본값 표 · 사람별 지정 */
+const MENU_ROLES = ['ceo', 'lead', 'staff'];
+function saveMenus(fn){ mutate(fn, false); applyMenus(); renderMenuRoles(); refreshMenuCells(); }
+function renderMenuRoles(){
+  const el = $('#menuRoles'); if (!el) return;
+  const T = menuTabs();
+  el.innerHTML = `<thead><tr><th class="l">메뉴</th><th>관리자·본부장</th>${MENU_ROLES.map(r => `<th>${ROLE_NAME[r]}</th>`).join('')}</tr></thead><tbody>${T.map(t => `<tr><td class="l">${esc(t.name)}</td><td><b class="up" title="늘 보임">○</b></td>${MENU_ROLES.map(r => {
+    if (!roleHas(r, t.perm)) return `<td><span class="hint" title="이 직급은 이 화면의 자료 권한이 없습니다">–</span></td>`;
+    const on = !(ORG.menus.roles[r] || []).includes(t.id);
+    return `<td><label class="mn-ck"><input type="checkbox" data-r="${r}" data-t="${esc(t.id)}" ${on ? 'checked' : ''} aria-label="${esc(ROLE_NAME[r])} · ${esc(t.name)} 보기"></label></td>`; }).join('')}</tr>`).join('')}
+    <tr><td class="l" colspan="${MENU_ROLES.length + 2}" style="white-space:normal"><span class="hint">‘–’는 직급 권한상 자료를 볼 수 없어 메뉴를 켤 수 없는 칸입니다. 메뉴를 끄면 왼쪽 목록에서만 사라지고, 자료 접근은 직급 권한이 그대로 정합니다.</span></td></tr></tbody>`;
+  const edit = can('users');
+  el.querySelectorAll('input[data-r]').forEach(c => { c.disabled = !edit; c.onchange = () => {
+    const r = c.dataset.r, id = c.dataset.t, left = menuTabs().filter(t => roleHas(r, t.perm) && t.id !== id && !(ORG.menus.roles[r] || []).includes(t.id));
+    if (!c.checked && !left.length) { c.checked = true; return toast('메뉴를 하나는 남겨야 합니다'); }
+    saveMenus(() => { const off = new Set(ORG.menus.roles[r] || []); c.checked ? off.delete(id) : off.add(id); ORG.menus.roles[r] = [...off]; });
+    toast(`${ROLE_NAME[r]} 기본 메뉴를 바꿨습니다`); }; });
+}
+function menuCell(u){
+  if (MENU_ALL(u.role)) return '<span class="hint">전체</span>';
+  if (u.role === 'system') return '<span class="hint">–</span>';
+  const own = Array.isArray(ORG.menus.users[u.user_id]), n = menuTabs().filter(t => roleHas(u.role, t.perm) && !menuOff(u.role, u.user_id).includes(t.id)).length;
+  return `<button type="button" class="ghost mn-btn${own ? ' own' : ''}" data-menu title="이 사람이 볼 메뉴 정하기">${own ? '직접 지정' : '직급 기본'} · ${n}개</button>`;
+}
+function refreshMenuCells(){
+  document.querySelectorAll('#usTbl tr[data-u]').forEach(tr => { const u = USERS.find(x => x.user_id === tr.dataset.u), td = tr.querySelector('.mn-td'); if (!u || !td) return;
+    td.innerHTML = menuCell(u); const b = td.querySelector('[data-menu]'); if (b) b.onclick = () => editUserMenu(u.user_id); });
+}
+function editUserMenu(user_id){
+  const u = USERS.find(x => x.user_id === user_id); if (!u) return;
+  const T = menuTabs().filter(t => roleHas(u.role, t.perm)), fm = $('#dlgForm');
+  const own = Array.isArray(ORG.menus.users[user_id]), off = new Set(menuOff(u.role, user_id));
+  fm.innerHTML = `<h3>${esc(u.name)} · 볼 메뉴</h3>
+    <p class="desc">${esc(ROLE_NAME[u.role])} 직급입니다. ${own ? '지금은 <b>직접 지정</b>한 메뉴를 봅니다.' : '지금은 <b>직급 기본</b> 메뉴를 봅니다. 바꾸면 이 사람만 따로 정해집니다.'}</p>
+    <div class="mn-list">${T.map(t => `<label class="chip mn-chip"><input type="checkbox" value="${esc(t.id)}" ${off.has(t.id) ? '' : 'checked'}> ${esc(t.name)}</label>`).join('')}</div>
+    <p class="hint" style="margin-top:8px">직급 권한상 볼 수 없는 화면은 목록에 없습니다.</p>
+    <div class="btns">${own ? '<button type="button" class="ghost" id="mnReset">직급 기본으로 되돌리기</button>' : '<span></span>'}<div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">저장</button></div></div>`;
+  const rs = $('#mnReset'); if (rs) rs.onclick = () => { saveMenus(() => { delete ORG.menus.users[user_id]; }); $('#dlg').close(); toast(`${u.name}: 직급 기본 메뉴로 되돌렸습니다`); };
+  fm.onsubmit = ev => { if (ev.submitter && ev.submitter.value === 'cancel') return; ev.preventDefault();
+    const hide = [...fm.querySelectorAll('.mn-list input')].filter(c => !c.checked).map(c => c.value);
+    if (hide.length === T.length) return toast('메뉴를 하나는 남겨야 합니다');
+    saveMenus(() => { ORG.menus.users[user_id] = hide; }); $('#dlg').close(); toast(`${u.name}의 메뉴를 저장했습니다`); };
+  $('#dlg').showModal();
 }
 const genPw = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
 function resetPw(user_id){
@@ -1925,8 +1976,27 @@ async function loadData(){
   if (DATA && can('org.edit')) applyDraft();
   renderAll();
 }
+/* ---- 메뉴 보기 권한 ----
+   관리자·본부장은 늘 전체. 그 밖의 직급은 ① 사람별 지정 → ② 직급 기본 → ③ 전부 보임 순으로 정해진다.
+   숨길 메뉴만 적어 두므로 나중에 새 메뉴가 생기면 처음엔 모두에게 보인다.
+   메뉴를 숨겨도 자료 자체를 막는 것은 아니다 — 자료는 여전히 직급 권한과 슈퍼베이스가 막는다. */
+const MENU_ALL = r => ['admin', 'head'].includes(r);
+const menuTabs = () => [...document.querySelectorAll('#tabs [data-tab]')].filter(b => b.dataset.tab !== 'settings')
+  .map(b => ({id: b.dataset.tab, name: b.textContent.trim(), perm: b.dataset.perm || ''}));
+const roleHas = (role, perm) => !perm || (PERMS[role] || []).includes(perm) || (perm === 'task.view' && role !== 'staff');
+const menuOff = (role, user_id) => { const M = (ORG && ORG.menus) || {roles: {}, users: {}}, u = M.users[user_id]; return Array.isArray(u) ? u : Array.isArray(M.roles[role]) ? M.roles[role] : []; };
+const menuOk = id => !ME || MENU_ALL(ME.role) || !menuOff(ME.role, ME.user_id).includes(id);
+function applyMenus(){
+  const btns = [...document.querySelectorAll('#tabs [data-tab]')];
+  btns.forEach(b => b.classList.toggle('hidden', (!!b.dataset.perm && !can(b.dataset.perm)) || !menuOk(b.dataset.tab)));
+  const cur = btns.find(b => b.dataset.tab === tab);
+  if (!cur || !cur.classList.contains('hidden')) return false;
+  const first = btns.find(b => !b.classList.contains('hidden'));
+  if (!first) return false;
+  first.click(); return true;
+}
 function applyPerms(){
-  document.querySelectorAll('#tabs [data-perm]').forEach(b => b.classList.toggle('hidden', !can(b.dataset.perm)));
+  applyMenus();
   $('#tab-org').classList.toggle('ro', !can('org.edit'));
   document.querySelectorAll('.btn-refresh').forEach(b => b.classList.toggle('hidden', !can('data.refresh')));
   $('#tkNew').classList.toggle('hidden', !can('task.create'));
