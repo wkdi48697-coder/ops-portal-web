@@ -153,7 +153,7 @@ with (APP) {
     $('#aHealthN').textContent = `고칠 것 ${health.filter(h => h.lv !== 'info').length}건 · 참고 ${health.filter(h => h.lv === 'info').length}건`;
   }
 
-  DR.tab({id: 'brief', label: '아침 브리핑', home: true, render,
+  DR.tab({id: 'brief', label: '아침 브리핑', home: window.PORTAL_DRAFT === 'A', render,
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="4"/><path d="M12 3.5v2.5M4.5 13H3M21 13h-1.5M6.3 7.3 5.2 6.2M17.7 7.3l1.1-1.1M4 20h16"/></svg>'});
 })();
 }

@@ -15,8 +15,8 @@ window.DR = (() => {
   R.tab = ({id, label, icon, render, home}) => {
     const nav = $('#tabs'), b = document.createElement('button');
     b.type = 'button'; b.dataset.tab = id; b.className = 'dr-tab';
-    b.innerHTML = `${icon}<span>${H(label)}</span><em class="dr-new" aria-hidden="true">가안</em>`;
-    const dash = nav.querySelector('[data-tab="dash"]'); dash.after(b);
+    b.innerHTML = `${icon}<span>${H(label)}</span><em class="dr-new" aria-hidden="true"></em>`;
+    const prev = [...nav.querySelectorAll('.dr-tab')].pop() || nav.querySelector('[data-tab="dash"]'); prev.after(b);
     $('main').insertAdjacentHTML('beforeend', `<section id="tab-${id}" class="tab dr-sec" aria-label="${H(label)}"></section>`);
     b.onclick = () => {
       tab = id;
@@ -102,18 +102,18 @@ window.DR = (() => {
     const gen = String(DATA.generated || ''), age = gen ? (Date.now() - new Date(gen.replace(' ', 'T')).getTime()) / 36e5 : 999;
     if (age > 30) add('crit', `매출 자료가 ${Math.round(age / 24)}일 전 것입니다`, `마지막 갱신 ${gen}. 수집 PC가 매일 돌지 않으면 모든 화면이 옛 숫자를 보여 줍니다.`, '수집 PC 작업 스케줄러에 매일 아침 갱신 등록', 'data');
     try { const {count, error} = await SBC.from('portal_daily').select('date', {count: 'exact', head: true}); if (!error && !count) add('crit', '일별 매출 기록이 없습니다 (portal_daily 0건)', '그래서 어제 매출·주간 흐름·요일 패턴·조기 경보를 못 냅니다. 지금은 월 누계만 있습니다.', '수집 PC가 갱신 때마다 매장별 월 누계를 portal_daily 에 남기도록 켜기 (표는 이미 있음)'); } catch (e) {}
-    try { const {count, error} = await SBC.from('portal_comms').select('id', {count: 'exact', head: true}); if (!error && !count) add('warn', '점주 소통 기록 0건', '면담·통화가 포털에 안 쌓여서 소통 공백·후속조치 추적이 안 됩니다.', '가안 C 현장 모드에서 방문 기록 → 자동으로 점주 소통에 저장', 'comms'); } catch (e) {}
+    try { const {count, error} = await SBC.from('portal_comms').select('id', {count: 'exact', head: true}); if (!error && !count) add('warn', '점주 소통 기록 0건', '면담·통화가 포털에 안 쌓여서 소통 공백·후속조치 추적이 안 됩니다.', '현장 모드에서 방문 기록 → 자동으로 점주 소통에 저장', 'comms'); } catch (e) {}
     if (!ORG.tasks.length) add('warn', '지시 업무 0건', '캘린더·기한 감점·주의 매장 조치 추적이 비어 있습니다.', '주의 매장 보고서의 ‘업무 지시하기’로 시작');
     const nInputs = Object.keys(INPUTS || {}).length;
     const waitKpi = ORG.depts.reduce((a, d) => a + d.kpi.filter(k => { const L = linkOf(k); return L[1] === 'calc' || L[1] === 'input'; }).length, 0);
     if (!nInputs) add('warn', `입력·업로드 자료 0건 → KPI ${waitKpi}개 항목이 점수 대기`, '인건비·근태·VOC·시설 A/S·미수금이 없어 팀 평가가 매출·식재료 위주로만 계산됩니다.', '입력·업로드 탭에서 엑셀 올리기', 'input');
     const m = DATA.cur, tg = (ORG.targets || {})[m] || {};
-    if (!Object.keys(tg).length) add('warn', `${m} 매장 매출 목표 없음`, '목표가 없어 ‘목표 달성률’ KPI와 월말 부족분을 못 냅니다.', '가안 D에서 전월·작년 기준으로 한 번에 채우기', 'goal');
+    if (!Object.keys(tg).length) add('warn', `${m} 매장 매출 목표 없음`, '목표가 없어 ‘목표 달성률’ KPI와 월말 부족분을 못 냅니다.', '목표·예측 화면에서 전월·작년 기준으로 한 번에 채우기', 'goal');
     await R.ext(); if (!R.X.ok) add('warn', '면담·시설·계약 자료가 포털에 연결 전', '슈퍼베이스에 이미 있는 직영점 면담 33건·시설 고장 41건·인력 요청 46건·임대 만료 135건을 화면에서 못 씁니다.', 'SQL Editor에서 2026-12-10_drafts_ext.sql 실행 (읽기 전용 함수 추가)');
     else {
       const ivSids = new Set(R.X.interviews.map(x => x.sid)), dOp = op.filter(s => s.type === '직영');
       if (dOp.length && ivSids.size < dOp.length) add('info', `면담 기록 없는 직영점 ${dOp.length - [...ivSids].filter(x => dOp.some(s => s.id === x)).length}곳`, '면담은 2026-11 한 번만 들어와 있습니다.', '월 1회 면담을 현장 모드 방문 기록으로 남기기');
-      const fOpen = R.X.facility.filter(isOpen).length; if (fOpen) add('info', `처리 상태가 비어 있는 시설 고장 ${fOpen}건`, '누가 언제까지 고치는지 추적이 안 됩니다.', '가안 A/C에서 업무로 만들기');
+      const fOpen = R.X.facility.filter(isOpen).length; if (fOpen) add('info', `처리 상태가 비어 있는 시설 고장 ${fOpen}건`, '누가 언제까지 고치는지 추적이 안 됩니다.', '아침 브리핑·현장 모드에서 업무로 만들기');
     }
     const fr = op.filter(s => s.type === '가맹').length;
     add('info', `가맹 ${fr}곳은 품목별 사입 자료가 없습니다`, '직영점만 동원 대분류(주류·안주 재료)별 금액이 있어, 가맹은 ‘무엇을 밖에서 사는지’까지는 못 봅니다.', '푸드가이드 가맹 품목별 실적 내려받기를 수집 PC에 추가');

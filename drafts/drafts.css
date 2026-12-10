@@ -323,3 +323,6 @@ body.dr-field-on .ai-fab{bottom:86px}
   .dr-flag,.fm-nav,.dr-q-act,.dr-head-r,.dr-hc{display:none!important}
   .dr-q li,.card{break-inside:avoid}
 }
+/* 메뉴가 13개라 키가 낮은 노트북 화면에서는 단추를 줄임 */
+@media(min-width:961px) and (max-height:820px){.rail{padding:8px 6px;gap:4px}.rail .tabs{gap:2px}.rail .tabs button,.themebtn{width:40px;height:40px}.rail svg{width:18px;height:18px}}
+@media(min-width:961px) and (max-height:680px){.rail{max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:none}.rail .tabs button,.themebtn{width:36px;height:36px}}

@@ -155,7 +155,7 @@ with (APP) {
     }
     const simCard = `<section class="card"><div class="card-h"><h3>팀 KPI 시뮬레이션 <span class="hint">${simM}</span></h3><select id="gSim" class="dr-sel" aria-label="시뮬레이션 팀">${depts.map(d => `<option value="${H(d.id)}"${d.id === ST.sim ? ' selected' : ''}>${H(d.name)}</option>`).join('')}</select></div>${sim}</section>`;
 
-    el.innerHTML = `<div class="dr dr-d">${DR.head('가안 D · 목표·예측', '이번 달, 어디까지 갈 수 있나', `오늘까지 매출로 월말을 내다보고, 목표까지 하루에 얼마가 더 필요한지 봅니다.${isCur ? ` 예상은 ‘지금까지 ÷ ${DATA.curDay}일 × ${dim}일’ 단순 비례입니다(일별 매출이 쌓이면 요일 보정).` : ''}`, monthSel)}
+    el.innerHTML = `<div class="dr dr-d">${DR.head('목표·예측', '이번 달, 어디까지 갈 수 있나', `오늘까지 매출로 월말을 내다보고, 목표까지 하루에 얼마가 더 필요한지 봅니다.${isCur ? ` 예상은 ‘지금까지 ÷ ${DATA.curDay}일 × ${dim}일’ 단순 비례입니다(일별 매출이 쌓이면 요일 보정).` : ''}`, monthSel)}
       ${hero}${tgt ? band : ''}${fill}${teams}${stores}${simCard}
       <p class="dr-foot">전체 운영 매장 ${op.length}곳 매출 ${isCur ? `지금까지 ${eok(silAll)}원 · 월말 예상 ${eok(fcAll)}원` : ''} · 목표는 조직 설정과 함께 저장되어 모든 화면이 같은 값을 씁니다.</p></div>`;
     bind(el, m, op, dim);

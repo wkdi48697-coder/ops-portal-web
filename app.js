@@ -2535,8 +2535,8 @@ async function enter(){
   const {data: {session}} = await SBC.auth.getSession();
   if (session) await enter(); else showLogin();
 })();
-/* 가안(테스트 판 /a/ /b/ /c/ /d/)이 화면을 붙일 때 쓰는 연결. 원래 사이트는 이 값을 쓰지 않습니다. */
-if (window.PORTAL_DRAFT) window.APP = {
+/* drafts/*.js(아침 브리핑·매장 건강 점수·현장 모드·목표·예측)가 화면을 붙일 때 쓰는 연결 */
+window.APP = {
   get DATA(){ return DATA; }, get ORG(){ return ORG; }, get INPUTS(){ return INPUTS; }, get ME(){ return ME; }, get SBC(){ return SBC; },
   get tab(){ return tab; }, set tab(v){ tab = v; }, get evTeam(){ return evTeam; }, set evTeam(v){ evTeam = v; },
   $, CMX, GR, LANES, TASK_PEN, TASK_ST, aiStore, autoRule, can, delta, deptName, deptOf, editTask, eok, grade, linkOf, median, mutate, openRisk,
