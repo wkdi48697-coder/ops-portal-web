@@ -569,12 +569,19 @@ function renderDash(){
   $('#riskList').innerHTML = riskRows.sort((a, b) => b.k.filter(k => k[0] === 'crit').length - a.k.filter(k => k[0] === 'crit').length).map(({r, k}) =>
     `<div class="risk click" data-sid="${esc(r.id)}" tabindex="0" role="button" title="누르면 AI 비서가 이 매장을 분석합니다"><b>${esc(r.name)}</b> <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span><div class="who">${esc(r.person || '미배정')}${r.dept ? ' · ' + esc(r.dept) : ''} · ${r.sil ? eok(r.sil) + '원' : '매출 없음'}</div>${k.map(([c, txt]) => `<span class="tag ${c}">${esc(txt)}</span>`).join('')}</div>`).join('') || '<span class="hint">해당 매장이 없습니다.</span>';
   // 상세표
+  // 전월 대비 추이로 바로 정렬하는 단추 (열 제목을 눌러도 같음)
+  if (!$('#tSortBar')) {
+    $('#fSearch').insertAdjacentHTML('beforebegin', `<div id="tSortBar" class="sort-seg" role="group" aria-label="매장 정렬">${[['sil', '매출 순'], ['up', '▲ 많이 오른 순'], ['down', '▼ 많이 내린 순']].map(([k, n]) => `<button type="button" data-s="${k}" aria-pressed="false">${n}</button>`).join('')}</div>`);
+    $('#tSortBar').querySelectorAll('button').forEach(b => b.onclick = () => { const k = b.dataset.s; sortKey = k === 'sil' ? 'sil' : 'chg'; sortDir = k === 'down' ? 1 : -1; renderDash(); });
+  }
+  const sNow = sortKey === 'chg' ? (sortDir > 0 ? 'down' : 'up') : sortKey === 'sil' && sortDir < 0 ? 'sil' : '';
+  $('#tSortBar').querySelectorAll('button').forEach(b => { const on = b.dataset.s === sNow; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const q = $('#fSearch').value.trim();
   const list = rows.filter(r => !q || (r.name + r.region + r.gu + r.person).includes(q)).sort((a, b) => { const x = a[sortKey], y = b[sortKey]; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
   const cols = [['name', '매장', 'l'], ['person', '담당', 'l'], ['dept', '조직', 'l'], ['region', '지역', 'l'], ['sil', '매출'], ['days', '영업일'], ['avg', '일평균'], ['chg', '전월 대비'], ['fg', '동원 배송'], ['ratio', '비율'], ['flag', '상태', 'l']];
   $('#tStores').innerHTML = `<thead><tr>${cols.map(([k, n, c]) => `<th class="${c || ''}" data-k="${k}">${n}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>` +
-    list.map(r => { const k = risks(r, medF, isCur);
-      return `<tr class="click" data-sid="${esc(r.id)}" tabindex="0" title="누르면 AI 비서가 이 매장을 분석합니다"><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
+    list.map((r, i) => { const k = risks(r, medF, isCur);
+      return `<tr class="click" data-sid="${esc(r.id)}" style="--r:${i}" tabindex="0" title="누르면 AI 비서가 이 매장을 분석합니다"><td class="l">${esc(r.name)} <span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type === '직영' ? '직' : '가'}</span></td><td class="l">${esc(r.person) || '<span class="hint">미배정</span>'}</td><td class="l">${esc(r.dept)}</td><td class="l">${esc(r.region)}</td><td>${r.sil ? won(r.sil) : '–'}</td><td>${r.days || '–'}</td><td>${r.avg ? won(r.avg) : '–'}</td><td${sortKey === 'chg' ? ' class="sort-col"' : ''}>${delta(r.chg)}</td><td>${r.fg ? won(r.fg) : '–'}</td><td>${pct(r.ratio)}</td><td class="l">${k.map(([c, x]) => `<span class="tag ${c}">${esc(x)}</span>`).join('')}</td></tr>`; }).join('') + '</tbody>';
   document.querySelectorAll('#tStores tr[data-sid], #riskList [data-sid]').forEach(el => { el.onclick = () => aiStore(el.dataset.sid); el.onkeydown = e => { if (e.key === 'Enter') aiStore(el.dataset.sid); }; });
   if (LAB) { const ids = [...document.querySelectorAll('#riskList [data-sid]')].map(x => x.dataset.sid);
     document.querySelectorAll('#riskList [data-sid]').forEach(el => { el.title = '누르면 이 매장 주의 보고서를 엽니다'; el.onclick = () => openRisk(el.dataset.sid, ids); el.onkeydown = e => { if (e.key === 'Enter') openRisk(el.dataset.sid, ids); }; }); }

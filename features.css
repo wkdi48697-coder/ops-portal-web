@@ -146,3 +146,16 @@
 @media (prefers-reduced-motion:reduce){
   .cd,.ct,.term,.op,.rk-head,.rk-w,.rk-todo li,.rk-bars i,.cal-grid,.rk-v,.cd.today .cdn,.ct.s-late b{animation:none!important}
 }
+/* 매장별 상세: 전월 대비 추이 정렬 단추 */
+.sort-seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--bg);margin-left:auto;margin-right:8px}
+.sort-seg button{min-height:30px;padding:4px 12px;border:0;border-radius:999px;background:transparent;color:var(--ink2);font-size:12.5px;font-weight:600;transition:background-color .2s,color .2s,transform .14s}
+.sort-seg button:hover{color:var(--ink)}
+.sort-seg button:active{transform:scale(.97)}
+.sort-seg button.on{background:var(--tone-dark,var(--ink));color:var(--tone-dark-ink,var(--card))}
+.sort-seg button[data-s="up"].on{background:var(--good);color:#fff}
+.sort-seg button[data-s="down"].on{background:var(--crit);color:#fff}
+#tStores td.sort-col{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+#tStores tbody tr{animation:sortIn .35s ease-out both;animation-delay:calc(min(var(--r,0),20) * 15ms)}
+@keyframes sortIn{from{opacity:0;transform:translateY(4px)}}
+@media(max-width:700px){.sort-seg{order:3;width:100%;margin:6px 0 0}.sort-seg button{flex:1;padding:4px 6px}}
+@media(prefers-reduced-motion:reduce){#tStores tbody tr{animation:none}}
