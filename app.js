@@ -2396,22 +2396,39 @@ function renderCal(dir){
   card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { CAL.team = b.dataset.t; CAL.who = ''; renderCal(); });
   card.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { CAL.who = b.dataset.w; renderCal(); });
   card.querySelectorAll('[data-id]').forEach(b => b.onclick = e => { e.stopPropagation(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
-  card.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); calDay(b.dataset.more, byDay[b.dataset.more] || []); });
+  card.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); calDay(b.dataset.more); });
   if (VS) VS.bind(card);
-  g.querySelectorAll('.cd[data-d]').forEach(c => c.onclick = () => {
-    const ds = c.dataset.d;
-    if (can('task.create') && vmode !== 'visit') editTask(null, {dept: CAL.team, due: ds});
-    else if (byDay[ds] || vDay[ds]) calDay(ds, byDay[ds] || []);
-    else if (VS && ds >= td) VS.plan({date: ds});
-  });
+  // 날짜를 누르면 그날 일정부터 보여 줌 (업무 지시·방문 일정 추가는 그 창 안의 버튼으로)
+  g.querySelectorAll('.cd[data-d]').forEach(c => c.onclick = () => calDay(c.dataset.d));
 }
-function calDay(ds, ts){
-  const f = $('#dlgForm');
-  f.innerHTML = `<h3>${esc(ds)} ${window.VISITS ? '일정' : '마감 업무'}</h3>${ts.length || !window.VISITS ? '' : '<p class="hint">마감 업무 없음</p>'}<div class="cl-list">${ts.map(t => { const st = taskState(t); return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${esc(t.title)}</b><small>${esc(deptName(t.dept))} · ${esc(personName(t.who) || '담당 미정')} · ${TASK_ST[st.k]}</small></span></button>`; }).join('')}</div>${window.VISITS ? window.VISITS.dayList(ds) : ''}
-    <div class="btns"><span>${window.VISITS && ds >= today() ? `<button type="button" class="ghost" data-vplan="${esc(ds)}">+ 이날 방문 일정</button>` : ''}</span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
+function calDay(ds){
+  const VS = window.VISITS, td = today(), f = $('#dlgForm'), PR = {h: 0, m: 1, l: 2};
+  const d0 = new Date(ds + 'T00:00:00'), wd = '일월화수목금토'[d0.getDay()];
+  const rel = ds === td ? '오늘' : (() => { const n = Math.round((d0 - new Date(td + 'T00:00:00')) / 864e5); return n > 0 ? `${n}일 뒤` : `${-n}일 전`; })();
+  const scope = t => (!CAL.team || t.dept === CAL.team) && (!CAL.who || t.who === CAL.who);
+  const due = ORG.tasks.filter(t => t.due === ds && scope(t)).sort((a, b) => (PR[a.pri] ?? 1) - (PR[b.pri] ?? 1));
+  const made = ORG.tasks.filter(t => String(t.created || '').slice(0, 10) === ds && t.due !== ds && scope(t));
+  const open = ORG.tasks.filter(t => t.due && t.due > ds && String(t.created || '').slice(0, 10) < ds && !['보고', '확인'].includes(t.lane) && ds >= td && scope(t));
+  const row = (t, tail) => { const st = taskState(t), un = t.who && t.lane === '지시' && !taskAck(t);
+    return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${t.pri === 'h' ? '<em class="cd-urg">긴급</em>' : ''}${esc(t.title)}</b><small>${esc(personName(t.who) || '담당 미정')} · ${esc(deptName(t.dept))} · ${TASK_ST[st.k]}${t.who ? (un ? ' · <span class="cd-un">수신 확인 전</span>' : taskAck(t) ? ' · 수신 확인' : '') : ''}</small></span>${tail ? `<em>${tail}</em>` : ''}</button>`; };
+  const vis = VS ? VS.dayList(ds) : '';
+  const nVis = VS ? (vis.match(/data-vid=/g) || []).length : 0;
+  const who = CAL.who ? personName(CAL.who) : CAL.team ? deptName(CAL.team) : '';
+  const sec = (title, n, body, hint) => `<section class="cd-sec"><h4>${title} <span class="hint">${n}건${hint ? ' · ' + hint : ''}</span></h4>${body}</section>`;
+  f.innerHTML = `<div class="cd-head"><div class="cd-date"><b>${+ds.slice(8)}</b><span>${ds.slice(0, 4)}년 ${+ds.slice(5, 7)}월 · ${wd}요일</span><small>${rel}${who ? ' · ' + esc(who) + '만 보는 중' : ''}</small></div>
+      <div class="cd-count"><span><b>${due.length}</b>마감</span>${VS ? `<span><b>${nVis}</b>방문</span>` : ''}<span><b>${made.length}</b>지시</span></div></div>
+    <div class="cd-body">
+      ${due.length || nVis || made.length ? '' : '<p class="cd-empty">이날 잡힌 일정이 없습니다.</p>'}
+      ${due.length ? sec('이날 마감 업무', due.length, `<div class="cl-list">${due.map(t => row(t)).join('')}</div>`) : ''}
+      ${vis ? `<section class="cd-sec">${vis}</section>` : ''}
+      ${made.length ? sec('이날 지시된 업무', made.length, `<div class="cl-list">${made.map(t => row(t, '기한 ' + esc(t.due.slice(5).replace('-', '/')))).join('')}</div>`, '마감은 다른 날') : ''}
+      ${open.length ? `<details class="cd-more"><summary>이날 진행 중인 업무 ${open.length}건 <span class="hint">(마감 전)</span></summary><div class="cl-list">${open.sort((a, b) => a.due.localeCompare(b.due)).slice(0, 30).map(t => row(t, '기한 ' + esc(t.due.slice(5).replace('-', '/')))).join('')}</div></details>` : ''}
+    </div>
+    <div class="btns"><span class="cd-add">${can('task.create') ? `<button type="button" id="cdTask">+ 이날 마감으로 업무 지시</button>` : ''}${VS && ds >= td ? `<button type="button" class="ghost" data-vplan="${esc(ds)}">+ 방문 일정</button>` : ''}</span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
   f.onsubmit = null;
-  if (window.VISITS) window.VISITS.bind(f);
+  if (VS) VS.bind(f);
   f.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { $('#dlg').close(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
+  const nt = $('#cdTask'); if (nt) nt.onclick = () => { $('#dlg').close(); editTask(null, {dept: CAL.team, due: ds}); };
   $('#dlg').showModal();
 }
 

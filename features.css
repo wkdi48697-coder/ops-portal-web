@@ -224,3 +224,25 @@
 @media (max-width:720px){.nt-panel{position:fixed;top:64px;left:8px;right:8px;width:auto;max-height:calc(100vh - 150px)}}
 .nt-on{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding:8px 12px;border-radius:10px;background:var(--bg);font-size:12.5px;font-weight:600}
 .nt-on button{min-height:28px;padding:2px 12px;font-size:12px}
+
+/* 캘린더 날짜 창: 그날 마감·방문·지시를 한눈에 */
+.cd-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding-bottom:12px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.cd-date{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+.cd-date b{grid-row:1/3;font-size:40px;line-height:1;font-weight:800;letter-spacing:-.03em;animation:cdIn .35s cubic-bezier(.3,1.4,.5,1)}
+.cd-date span{font-weight:700;font-size:14px}.cd-date small{color:var(--ink3);font-size:12px}
+.cd-count{display:flex;gap:6px}
+.cd-count span{display:flex;flex-direction:column;align-items:center;min-width:48px;padding:6px 8px;border-radius:10px;background:var(--bg);font-size:11px;color:var(--ink2)}
+.cd-count b{font-size:18px;color:var(--ink);line-height:1.1}
+.cd-body{max-height:min(60vh,560px);overflow:auto;padding:2px 2px 6px}
+.cd-sec{margin-top:12px;animation:cdIn .3s ease-out both}
+.cd-sec:nth-child(2){animation-delay:.05s}.cd-sec:nth-child(3){animation-delay:.1s}.cd-sec:nth-child(4){animation-delay:.15s}
+.cd-sec h4,.cd-sec .cv-h4{margin:0 0 6px;font-size:13px}
+.cd-empty{margin:18px 0;text-align:center;color:var(--ink3)}
+.cd-urg{font-style:normal;font-size:10.5px;font-weight:800;color:#fff;background:var(--crit);border-radius:5px;padding:1px 5px;margin-right:6px;vertical-align:1px}
+.cd-un{color:var(--crit);font-weight:700}
+.cd-more{margin-top:12px}.cd-more summary{cursor:pointer;font-size:13px;font-weight:700;padding:4px 0}
+.cd-more .cl-list{margin-top:6px}
+.cd-add{display:flex;flex-wrap:wrap;gap:6px}
+@keyframes cdIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (max-width:520px){.cd-head{flex-direction:column;align-items:flex-start}.cd-count span{min-width:42px}}
+@media (prefers-reduced-motion:reduce){.cd-date b,.cd-sec{animation:none}}
