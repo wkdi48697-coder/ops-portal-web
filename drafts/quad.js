@@ -1,4 +1,5 @@
 /* app.js 의 함수·자료는 window.APP 으로 받습니다 */
+if (!document.querySelector('link[href*="drafts/lab.css"]')) document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${(document.currentScript && document.currentScript.src || '').replace(/drafts\/[a-z]+\.js.*$/, '')}drafts/lab.css?v=20261211all">`);
 with (APP) {
 /* 매장 건강 점수 — 규모 × 성장 (새 판: 점 지도 대신 ‘네 칸 판’)
    왜 바꿨나: 점 40여 개를 흩뿌린 지도는 어느 점이 어느 매장인지 읽을 수 없음.

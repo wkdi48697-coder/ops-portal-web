@@ -1,4 +1,5 @@
 /* app.js 의 함수·자료는 window.APP 으로 받습니다 */
+if (!document.querySelector('link[href*="drafts/lab.css"]')) document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${(document.currentScript && document.currentScript.src || '').replace(/drafts\/[a-z]+\.js.*$/, '')}drafts/lab.css?v=20261211all">`);
 with (APP) {
 /* SV(담당자) 매장 방문 일정 — 테스트 판
    저장: 새 표 없이 기존 ‘점주 소통’(portal_comms)에 유형 ‘방문’, 상태 ‘예정’으로 넣음 (portal_comm_save).
