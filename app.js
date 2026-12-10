@@ -2052,7 +2052,7 @@ async function loadData(){
    숨길 메뉴만 적어 두므로 나중에 새 메뉴가 생기면 처음엔 모두에게 보인다.
    메뉴를 숨겨도 자료 자체를 막는 것은 아니다 — 자료는 여전히 직급 권한과 슈퍼베이스가 막는다. */
 const MENU_ALL = r => ['admin', 'head'].includes(r);
-const menuTabs = () => [...document.querySelectorAll('#tabs [data-tab]')].filter(b => b.dataset.tab !== 'settings')
+const menuTabs = () => [...document.querySelectorAll('#tabs [data-tab]')].filter(b => !['settings', 'help'].includes(b.dataset.tab))
   .map(b => ({id: b.dataset.tab, name: b.textContent.trim(), perm: b.dataset.perm || ''}));
 const roleHas = (role, perm) => !perm || (PERMS[role] || []).includes(perm) || (perm === 'task.view' && role !== 'staff');
 const menuOff = (role, user_id) => { const M = (ORG && ORG.menus) || {roles: {}, users: {}}, u = M.users[user_id]; return Array.isArray(u) ? u : Array.isArray(M.roles[role]) ? M.roles[role] : []; };
@@ -2721,7 +2721,7 @@ window.APP = {
   get DATA(){ return DATA; }, get ORG(){ return ORG; }, get INPUTS(){ return INPUTS; }, get ME(){ return ME; }, get SBC(){ return SBC; },
   get tab(){ return tab; }, set tab(v){ tab = v; }, get evTeam(){ return evTeam; }, set evTeam(v){ evTeam = v; },
   $, CMX, GR, LANES, TASK_PEN, TASK_ST, aiStore, autoRule, can, delta, deptName, deptOf, editTask, eok, grade, linkOf, median, mutate, openRisk,
-  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME, callFn,
+  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME, callFn, PERM_GUIDE,
 };
 // 내 컴퓨터(localhost)에서 가짜 자료로 화면 점검할 때만
 if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); addEventListener('hashchange', goHash); goHash(); };
