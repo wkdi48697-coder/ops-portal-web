@@ -156,13 +156,68 @@ const deptOf = pid => (ORG.people.find(p => p.id === pid) || {}).dept;
 const personName = pid => (ORG.people.find(p => p.id === pid) || {}).name || '';
 const deptName = did => did === 'hq' ? '본부' : (ORG.depts.find(d => d.id === did) || {}).name || '';
 
+/* ================= 뒤로가기 =================
+   메뉴·조직 화면의 보기·수치 근거·주의 매장을 주소(#)에 남겨 휴대폰·브라우저 뒤로가기가 앞 화면으로 돌아가게 합니다.
+   창(dialog)이 열리면 기록을 한 칸 쌓아, 뒤로가기는 창만 닫습니다. 상단 '뒤로' 단추는 앱으로 설치해 뒤로 단추가 없을 때를 위해. */
+let navN = 0, navSkip = 0, navClosing = false;
+const navBase = () => location.hash.slice(1).split('/')[0] || 'dash';
+const navHash = h => { if (location.hash.slice(1) !== h) location.hash = h; };
+const navState = extra => Object.assign({}, history.state, {n: navN}, extra);
+function navBtn(){ const b = $('#navBack'); if (b) b.classList.toggle('hidden', !(navN > 0 || (ORG && tab !== 'dash'))); }
+function navBack(){
+  if (navN > 0) return history.back();
+  const b = document.querySelector('#tabs [data-tab="dash"]');
+  history.replaceState(navState({dlg: 0}), '', '#dash'); if (b) b.click();
+}
+function navSync(){   // 새로 쌓인 기록에는 몇 번째인지 적고, 뒤로/앞으로 온 기록이면 그 번호로
+  const st = history.state;
+  if (st && typeof st.n === 'number') navN = st.n; else { navN++; history.replaceState(navState(), ''); }
+  navBtn();
+}
+function goHash(){
+  const raw = location.hash.slice(1) || 'dash', i = raw.indexOf('/'), h = i < 0 ? raw : raw.slice(0, i), sub = i < 0 ? '' : decodeURIComponent(raw.slice(i + 1));
+  if (!ORG) return;
+  if (h === 'why' && LAB && WHY_NAME[sub]) { if (tab !== 'why' || WHY !== sub) openWhy(sub); return; }
+  if (h === 'risk' && LAB && sub) { if (DATA && (tab !== 'risk' || RISK.id !== sub)) openRisk(sub); return; }
+  const b = document.querySelector(`#tabs [data-tab="${h}"]`);
+  if (b && !b.classList.contains('hidden') && h !== tab) b.click();
+  if (h === 'org' && tab === 'org' && sub && sub !== orgView) { const o = document.querySelector(`#orgView [data-v="${sub}"]`); if (o && !o.classList.contains('hidden')) setOrgView(sub); }
+}
+{
+  navN = (history.state && history.state.n) || 0;
+  history.replaceState(Object.assign({}, history.state, {n: navN, dlg: 0}), '');
+  addEventListener('popstate', () => {
+    if (navSkip) { navSkip--; return; }   // 창을 닫으며 스스로 되돌린 것
+    navSync();
+    const d = document.querySelector('dialog[open]');
+    if (d && !(history.state && history.state.dlg)) { navClosing = true; d.close(); }
+  });
+  addEventListener('hashchange', navSync);
+  const show = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function(){
+    show.call(this);
+    if (!(history.state && history.state.dlg)) history.pushState(navState({dlg: 1}), '');
+  };
+  document.addEventListener('close', e => {
+    if (!(e.target instanceof HTMLDialogElement)) return;
+    if (navClosing) { navClosing = false; return; }   // 뒤로가기로 닫힘
+    if (document.querySelector('dialog[open]')) return;   // 곧바로 다른 창이 열림
+    if (history.state && history.state.dlg) { navSkip = 1; setTimeout(() => { navSkip = 0; }, 800); history.back(); }
+  }, true);
+  const b = document.createElement('button');
+  b.type = 'button'; b.id = 'navBack'; b.className = 'ghost nav-back hidden'; b.setAttribute('aria-label', '뒤로 가기');
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>뒤로</span>';
+  b.onclick = navBack;
+  $('#pageTitle').before(b);
+}
+
 /* ================= 탭 ================= */
 let tab = 'dash';
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-' + tab));
-  location.hash = tab;
+  if (navBase() !== tab) location.hash = tab === 'org' ? 'org/' + orgView : tab;
   renderAll();
 });
 function renderAll(){
@@ -179,6 +234,7 @@ function renderAll(){
   if (tab === 'data') renderData();
   if (tab === 'why' && LAB) renderWhy();
   if (tab === 'risk' && LAB) renderRisk();
+  navBtn();
   if (window.DR_RENDER) window.DR_RENDER();   // 가안(테스트 판) 화면만 — 원래 사이트에는 없음
   if (window.NOTIFY) window.NOTIFY.update();   // 업무 지시 알림 (notify.js)
 }
@@ -674,7 +730,7 @@ const GR = () => (ORG.grades && ORG.grades.length ? ORG.grades : [[95, 'S', '최
 const grade = s => GR().find(g => s >= g[0]) || GR()[GR().length - 1];
 const gcol = g => css('--g' + g);
 let orgView = 'home', evMonth = null, evTeam = null;
-document.querySelectorAll('#orgView button').forEach(b => b.onclick = () => setOrgView(b.dataset.v));
+document.querySelectorAll('#orgView button').forEach(b => b.onclick = () => { setOrgView(b.dataset.v); navHash('org/' + b.dataset.v); });
 function setOrgView(v){ orgView = v; document.querySelectorAll('#orgView button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); document.querySelectorAll('#tab-org .ov').forEach(x => x.classList.toggle('hidden', x.dataset.ov !== v)); renderOrgTab(); }
 function renderOrgTab(){
   const em = $('#evMonth');
@@ -824,7 +880,7 @@ function renderEvHome(){
     return `<div class="dn" tabindex="0" role="button" data-id="${esc(d.id)}" aria-label="${esc(d.name)} 성적표 열기">${ring(T.total)}<div><h4>${esc(d.name)}</h4>
       <div class="s">${d.kind === '지원' ? '지원 조직' : `매장 ${T.S.n}곳 · ${eok(T.S.sales)}원`}</div>${gradeChip(T, d)}
       ${T.total != null && T.missing ? `<div class="s" style="margin-top:2px">${T.missing}개 항목 미입력</div>` : ''}${T.box.locked ? '<div class="s" style="margin-top:2px">✔ 확정됨</div>' : ''}</div></div>`; }).join('');
-  document.querySelectorAll('#evDonuts .dn').forEach(e => { const go = () => { evTeam = e.dataset.id; setOrgView('score'); }; e.onclick = go; e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); go(); } }; });
+  document.querySelectorAll('#evDonuts .dn').forEach(e => { const go = () => { evTeam = e.dataset.id; setOrgView('score'); navHash('org/score'); }; e.onclick = go; e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); go(); } }; });
   const cols = ORG.cats.map(c => c[0]).filter(c => evDepts().some(d => d.kpi.some(k => k.cat === c)));
   $('#evMatrix').innerHTML = `<thead><tr><th class="l">조직</th>${cols.map(c => `<th><span class="catdot cat-${esc(c)}"></span>${esc(catName(c))}</th>`).join('')}<th>합계</th></tr></thead><tbody>` + evDepts().map(d => { const T = scoreTeam(d, m);
     if (T.unscored || !d.kpi.length) return `<tr><td class="l"><b>${esc(d.name)}</b></td><td colspan="${cols.length + 1}" class="hint" style="text-align:left">${d.kpi.length ? '배정 매장이 없어 점수 산정 전 — 매장 배정 탭에서 담당 매장을 정하면 계산됩니다' : 'KPI 항목이 없습니다 — 조직·R&R 편집에서 항목을 넣어 주세요'}</td></tr>`;
@@ -2439,7 +2495,7 @@ function openWhy(k){
   if (!$('#tab-why')) $('main').insertAdjacentHTML('beforeend', '<section id="tab-why" class="tab" aria-label="수치 근거"></section>');
   WHY = k; tab = 'why';
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-why'));
-  if (location.hash !== '#why') location.hash = 'why';
+  navHash('why/' + k);
   renderAll(); window.scrollTo(0, 0);
   const pt = $('#pageTitle'); pt.textContent = '수치 근거 · ' + WHY_NAME[k]; pt.dataset.t = ''; document.title = `수치 근거 · ${WHY_NAME[k]} · 운영본부 포털`;
 }
@@ -2515,14 +2571,14 @@ function renderWhy(){
   }
   const fType = $('#fType').value || '전체', fDept = $('#fDept').selectedOptions[0] ? $('#fDept').selectedOptions[0].textContent : '전체', fP = $('#fPerson').selectedOptions[0] ? $('#fPerson').selectedOptions[0].textContent : '전체';
   el.innerHTML = `<div class="why">
-    <div class="why-top"><button type="button" class="ghost" id="whyBack">← 대시보드</button>
+    <div class="why-top"><button type="button" class="ghost" id="whyBack">← 뒤로</button>
       <div class="why-tabs" role="tablist">${Object.entries(WHY_NAME).filter(([x]) => !(($('#fType').value === '가맹' && x === 'food') || ($('#fType').value === '직영' && x === 'purchase'))).map(([x, n]) => `<button type="button" role="tab" aria-selected="${x === k}" class="chip${x === k ? ' on' : ''}" data-w="${x}">${n}</button>`).join('')}</div></div>
     <div class="why-hero"><div class="kpi"><div class="lab">${WHY_NAME[k]}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>
       <div class="why-scope"><span>범위</span><b>${esc(per)}</b><b>${esc(fType)}</b><b>${esc(fDept)}</b><b>${esc(fP)}</b><small>대시보드 위 필터 그대로 · 바꾸려면 대시보드에서</small></div></div>
     <div class="card"><div class="card-h"><h3>어떻게 계산했나</h3></div><div class="why-f">${f}</div>${f2 ? `<div class="why-f">${f2}</div>` : ''}<p class="desc" style="margin-top:12px">${note}</p>${use ? `<p class="why-use">${use}</p>` : ''}</div>
     <div class="card"><div class="card-h"><h3>조직별로 나누면</h3></div><div class="scroll">${teams}</div></div>
     <div class="card"><div class="card-h"><h3>${stTitle}</h3><span class="hint">줄을 누르면 AI 비서가 그 매장을 분석합니다</span></div><div class="scroll">${stores}</div></div></div>`;
-  $('#whyBack').onclick = () => { const b = document.querySelector('#tabs [data-tab="dash"]'); if (b) b.click(); };
+  $('#whyBack').onclick = navBack;
   el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => openWhy(b.dataset.w));
   const ids = [...el.querySelectorAll('tr[data-sid]')].map(x => x.dataset.sid), go = id => k === 'risk' ? openRisk(id, ids) : aiStore(id);
   el.querySelectorAll('tr[data-sid]').forEach(tr => { tr.onclick = () => go(tr.dataset.sid); tr.onkeydown = e => { if (e.key === 'Enter') go(tr.dataset.sid); }; });
@@ -2535,7 +2591,7 @@ function openRisk(id, list){
   if (!$('#tab-risk')) $('main').insertAdjacentHTML('beforeend', '<section id="tab-risk" class="tab" aria-label="주의 매장 보고서"></section>');
   RISK.id = id; if (list && list.length) RISK.list = list; tab = 'risk';
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-risk'));
-  if (location.hash !== '#risk') location.hash = 'risk';
+  navHash('risk/' + encodeURIComponent(id));
   renderAll(); window.scrollTo(0, 0);
 }
 async function riskExtra(id){
@@ -2576,7 +2632,7 @@ function renderRisk(){
   const idx = RISK.list.indexOf(id), prev = RISK.list[idx - 1], next = RISK.list[idx + 1], nm = x => (DATA.stores.find(y => y.id === x) || {}).name || '';
   const due7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString('sv'); })();
   el.innerHTML = `<div class="rk">
-    <div class="why-top"><button type="button" class="ghost" id="rkBack">← 대시보드</button>
+    <div class="why-top"><button type="button" class="ghost" id="rkBack">← 뒤로</button>
       <div class="rk-nav">${RISK.list.length > 1 ? `<button type="button" class="ghost" id="rkPrev" ${prev ? '' : 'disabled'}>‹ ${esc(nm(prev) || '처음')}</button><span class="hint">${idx + 1} / ${RISK.list.length}</span><button type="button" class="ghost" id="rkNext" ${next ? '' : 'disabled'}>${esc(nm(next) || '마지막')} ›</button>` : ''}</div></div>
     <div class="rk-head v-${verdict === '위험' ? 'crit' : 'warn'}">
       <div><span class="rk-v">${verdict}</span><h2>${esc(r.name)} ${`<span class="tag ${r.type === '직영' ? 'd' : 'f'}">${r.type}</span>`}</h2>
@@ -2610,7 +2666,7 @@ function renderRisk(){
     $('#rkTodo').innerHTML = [...new Set(out)].map((x, i) => `<li style="--d:${i * 70}ms">${esc(x)}</li>`).join('');
   };
   todo();
-  $('#rkBack').onclick = () => { const b = document.querySelector('#tabs [data-tab="dash"]'); if (b) b.click(); };
+  $('#rkBack').onclick = navBack;
   if ($('#rkPrev')) { $('#rkPrev').onclick = () => prev && openRisk(prev); $('#rkNext').onclick = () => next && openRisk(next); }
   $('#rkAi').onclick = () => aiStore(id);
   $('#rkPrint').onclick = () => window.print();
@@ -2639,9 +2695,9 @@ async function enter(){
   applyPerms();
   rpc('portal_touch', {}).catch(() => {});
   setSave('저장됨');
-  const goHash = () => { const h = location.hash.slice(1), b = document.querySelector(`#tabs [data-tab="${h}"]`); if (b && !b.classList.contains('hidden') && h !== tab) b.click(); };
   window.addEventListener('hashchange', goHash); goHash();
   await loadData().catch(e => { booting = false; toast('데이터를 불러오지 못했습니다: ' + e.message); renderAll(); });
+  goHash();   // 수치 근거·주의 매장 주소로 바로 열었으면 데이터를 받은 뒤 그 화면으로
   aiInit();
   $('#kpis').removeAttribute('aria-busy');
   refreshStatus();
@@ -2668,5 +2724,5 @@ window.APP = {
   pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME, callFn,
 };
 // 내 컴퓨터(localhost)에서 가짜 자료로 화면 점검할 때만
-if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); };
+if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); addEventListener('hashchange', goHash); goHash(); };
 }

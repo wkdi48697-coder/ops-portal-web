@@ -246,3 +246,15 @@
 @keyframes cdIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (max-width:520px){.cd-head{flex-direction:column;align-items:flex-start}.cd-count span{min-width:42px}}
 @media (prefers-reduced-motion:reduce){.cd-date b,.cd-sec{animation:none}}
+
+/* ---- 뒤로가기 단추 (상단) ---- */
+.nav-back{display:inline-flex;align-items:center;gap:4px;margin-left:12px;padding:6px 14px 6px 9px;min-height:36px;border-radius:999px!important;font-size:13px;font-weight:600;flex:none;animation:navIn .35s var(--ease-out) both}
+.nav-back svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--ease-out)}
+.nav-back:hover svg{transform:translateX(-3px)}
+.nav-back:active{transform:scale(.96)}
+.nav-back.hidden{display:none}
+.nav-back+h1{margin-left:0}
+@keyframes navIn{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+@media (max-width:720px){.nav-back{margin-left:0;margin-right:auto;padding:6px 12px 6px 7px}.topbar:has(.nav-back:not(.hidden)) .brand>div{display:none}}
+@media (prefers-reduced-motion:reduce){.nav-back{animation:none}.nav-back svg{transition:none}}
+.savebar button,.savebar .who{white-space:nowrap}

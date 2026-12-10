@@ -25,7 +25,7 @@ window.DR = (() => {
       location.hash = id; renderAll();
     };
     VIEWS[id] = render;
-    if (home && !location.hash) history.replaceState(null, '', '#' + id);
+    if (home && !location.hash) history.replaceState(history.state, '', '#' + id);   // 뒤로가기 번호(app.js)를 지우지 않게
   };
   // app.js 의 renderAll 끝에서 불림 (window.DR_RENDER)
   window.DR_RENDER = () => { const t = APP.tab; if (APP.ORG && VIEWS[t]) { try { const p = VIEWS[t](); if (p && p.catch) p.catch(fail(t)); } catch (e) { fail(t)(e); } } };
