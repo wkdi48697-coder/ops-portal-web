@@ -115,6 +115,7 @@ with (APP) {
             <p class="desc">진한 막대 = 지금까지, 옅은 막대 = 월말 예상, 세로선 = 전월 실적. 요일·월말 효과는 빼고 단순 비례로 본 값입니다(일별 자료가 생기면 요일 보정).</p>
             <table class="tbl dr-tt"><thead><tr><th class="l">팀</th><th>예상</th><th>전월 대비</th></tr></thead><tbody>${F.teams.sort((a, b) => (a.chg ?? 0) - (b.chg ?? 0)).map(t => `<tr><td class="l"><i class="tdot" style="background:${DR.teamCol(t.d.id)}"></i>${H(t.d.name)}</td><td>${eok(t.fc)}</td><td>${delta(t.chg)}</td></tr>`).join('')}</tbody></table>
           </section>
+          ${window.VISITS ? `<section class="card" id="aVisit"><div class="card-h"><h3>오늘 SV 방문</h3><span class="hint">업무 캘린더 일정</span></div><div class="sk" style="height:14px;width:70%;margin:10px 0"></div></section>` : ''}
           <section class="card"><div class="card-h"><h3>팀 현황 · ${F.m}</h3></div>
             <div class="dr-teams">${teams.map(({x, T, late}) => `<button type="button" class="dr-team" data-team="${H(x.id)}">${DR.ring((T.total || 0) / 100, {size: 54, stroke: 6, label: `${x.name} ${T.total == null ? '미산정' : Math.round(T.total) + '점'}`})}<span><b>${H(x.name)}</b><small>${T.total == null ? '점수 입력 전' : `${Math.round(T.total)}점 ${grade(T.total)[1]}`}${T.pen && T.pen.pts ? ` · 감점 −${T.pen.pts}` : ''}${late ? ` · 기한 지남 ${late}` : ''}</small></span></button>`).join('')}</div>
           </section>
@@ -125,6 +126,20 @@ with (APP) {
       <details class="card dr-hc" id="aHealth" ${health && health.some(h => h.lv === 'crit') ? 'open' : ''}><summary><h3>자료 점검</h3><span class="hint" id="aHealthN">부족한 자료·기능을 스스로 찾습니다</span></summary><div id="aHealthBody"><div class="dr-loading"><span></span>점검 중…</div></div></details>
     </div>`;
     // 동작
+    if (window.VISITS) {
+      const VS = window.VISITS, ta = $('#aBrief'), base = ta.value;
+      VS.summary(today()).then(S => {
+        const box = $('#aVisit'); if (!box) return;
+        const row = c => `<button type="button" class="cl cvl v-${VS.st(c)}" data-vid="${H(c.id)}" style="--tc:${DR.teamCol(VS.teamOf(c))}"><i aria-hidden="true"></i><span><b>${H(c.owner || '?')} → ${H(VS.sName(c))}</b><small>${VS.ST_NAME[VS.st(c)]}${VS.timeOf(c) ? ' · ' + VS.timeOf(c) : ''} · ${H(VS.purposeOf(c) || '방문')}</small></span></button>`;
+        const day = [...S.plannedDay, ...S.done];
+        box.innerHTML = `<div class="card-h"><h3>오늘 SV 방문</h3><span class="hint">${day.length}건 · 이달 미실시 ${S.miss.length}건</span></div>
+          <div class="cl-list">${day.slice(0, 6).map(row).join('') || '<p class="hint">오늘 잡힌 방문이 없습니다.</p>'}</div>
+          ${S.next.length ? `<p class="hint" style="margin-top:8px">다음 7일 ${S.next.length}건 · ${S.next.slice(0, 3).map(c => `${c.date.slice(5).replace('-', '/')} ${H(c.owner || '')}→${H(VS.sName(c))}`).join(', ')}${S.next.length > 3 ? ' 외' : ''}</p>` : ''}
+          <div class="dr-q-act" style="justify-content:flex-start;margin-top:10px"><button type="button" class="ghost" data-vplan="">+ 방문 일정</button></div>`;
+        VS.bind(box);
+      }).catch(() => {});
+      VS.briefLine().then(line => { if (ta.value === base) ta.value = base + '\n' + line; }).catch(() => {});
+    }
     $('#aCopy').onclick = () => navigator.clipboard.writeText($('#aBrief').value).then(() => toast('대표 보고를 복사했습니다'), () => toast('복사하지 못했습니다'));
     $('#aPrint').onclick = () => window.print();
     if ($('#aMore')) $('#aMore').onclick = () => { showAll = !showAll; render(); };

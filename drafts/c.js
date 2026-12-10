@@ -14,9 +14,10 @@ with (APP) {
   async function loadVisits(force){
     if (ST.visits && !force) return;
     const since = (() => { const d = new Date(); d.setDate(d.getDate() - 120); return d.toLocaleDateString('sv'); })();
-    const {data} = await SBC.from('portal_comms').select('id, store_id, date, kind, owner, title, followup, due, status').gte('date', since).order('date', {ascending: false}).limit(2000).then(x => x, () => ({data: []}));
+    const {data} = await SBC.from('portal_comms').select('id, store_id, date, kind, owner, title, followup, due, status, topics, created_by').gte('date', since).order('date', {ascending: false}).limit(2000).then(x => x, () => ({data: []}));
     ST.visits = {}; ST.lastAny = {}; ST.follow = []; ST.rows = data || [];
     (data || []).forEach(c => {
+      if (c.kind === '방문' && c.status === '예정') return;   // 방문 일정(아직 안 감)은 방문으로 세지 않음
       if (c.kind === '방문' && !ST.visits[c.store_id]) ST.visits[c.store_id] = c;
       if (!ST.lastAny[c.store_id]) ST.lastAny[c.store_id] = c;
       if (c.followup && c.status !== '완료' && c.due) ST.follow.push(c);
@@ -60,9 +61,10 @@ with (APP) {
     let body = '';
     if (ST.view === 'today') {
       body = `<div class="fm-stats"><div class="${late.length ? 'bad' : ''}"><b>${late.length}</b><span>기한 지난 업무</span></div><div><b>${todayDue.length}</b><span>오늘 마감</span></div><div class="${noVisit ? 'warn' : ''}"><b>${noVisit}</b><span>30일 넘게 미방문</span></div><div><b>${fol.length}</b><span>후속조치</span></div></div>
+        ${window.VISITS ? planBlock(rows) : ''}
         <h3 class="fm-h">오늘 방문 추천</h3>
         <div class="fm-list">${P.slice(0, 5).map((x, i) => `<div class="fm-card pri-${x.p >= 4 ? 'hi' : x.p >= 2 ? 'mid' : 'lo'}" style="--d:${i * 60}ms"><div class="fm-c-h"><b>${H(x.r.name)}</b><span class="hint">${x.a == null ? '방문 기록 없음' : x.a === 0 ? '오늘 방문함' : x.a + '일 전 방문'}</span></div>
-          <p>${H(x.why.join(' · ') || '특이사항 없음')}</p><div class="fm-c-a"><button type="button" data-visit="${H(x.r.id)}">방문 시작</button>${callBtn(x.r.id)}<button type="button" class="ghost" data-rep="${H(x.r.id)}">보고서</button></div></div>`).join('') || '<p class="hint">담당 매장이 없습니다. 매장 배정 탭에서 배정해 주세요.</p>'}</div>
+          <p>${H(x.why.join(' · ') || '특이사항 없음')}</p><div class="fm-c-a"><button type="button" data-visit="${H(x.r.id)}">방문 시작</button>${window.VISITS ? `<button type="button" class="ghost" data-vplanstore="${H(x.r.id)}">일정</button>` : ''}${callBtn(x.r.id)}<button type="button" class="ghost" data-rep="${H(x.r.id)}">보고서</button></div></div>`).join('') || '<p class="hint">담당 매장이 없습니다. 매장 배정 탭에서 배정해 주세요.</p>'}</div>
         <h3 class="fm-h">내 업무</h3>${taskList(T.filter(t => !['확인'].includes(t.lane)).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))).slice(0, 6))}
         ${fol.length ? `<h3 class="fm-h">후속조치 기한</h3><div class="fm-list">${fol.slice(0, 6).map(c => `<div class="fm-row ${c.due < today() ? 'late' : ''}"><div><b>${H((DATA.stores.find(s => s.id === c.store_id) || {}).name || '')}</b><p>${H(c.followup)}</p></div><em>${H(String(c.due).slice(5).replace('-', '/'))}</em></div>`).join('')}</div>` : ''}
         ${can('view.all') ? teamVisits() : ''}`;
@@ -71,7 +73,7 @@ with (APP) {
       body = `<input type="search" id="cQ" class="fm-search" placeholder="매장 찾기" value="${H(ST.q)}">
         <div class="fm-list">${list.map((x, i) => `<div class="fm-card" style="--d:${Math.min(i, 20) * 30}ms"><div class="fm-c-h"><b>${H(x.r.name)}</b><span class="tag ${x.r.type === '직영' ? 'd' : 'f'}">${x.r.type}</span></div>
           <div class="fm-nums"><span><small>하루</small>${x.r.avg ? eok(x.r.avg) : '–'}</span><span><small>전월 대비</small>${delta(x.r.chg)}</span><span><small>${x.r.type === '가맹' ? '사입' : '식재료'}</small>${pct(x.r.ratio)}</span><span><small>방문</small>${x.a == null ? '없음' : x.a + '일 전'}</span></div>
-          ${x.why.length ? `<p>${H(x.why.join(' · '))}</p>` : ''}<div class="fm-c-a"><button type="button" data-visit="${H(x.r.id)}">방문 기록</button>${callBtn(x.r.id)}<button type="button" class="ghost" data-rep="${H(x.r.id)}">보고서</button></div></div>`).join('') || '<p class="hint">매장이 없습니다.</p>'}</div>`;
+          ${x.why.length ? `<p>${H(x.why.join(' · '))}</p>` : ''}<div class="fm-c-a"><button type="button" data-visit="${H(x.r.id)}">방문 기록</button>${window.VISITS ? `<button type="button" class="ghost" data-vplanstore="${H(x.r.id)}">일정</button>` : ''}${callBtn(x.r.id)}<button type="button" class="ghost" data-rep="${H(x.r.id)}">보고서</button></div></div>`).join('') || '<p class="hint">매장이 없습니다.</p>'}</div>`;
     } else if (ST.view === 'tasks') {
       const g = [['late', '기한 지남', T.filter(t => taskState(t).k === 'late')], ['open', '진행', T.filter(t => taskState(t).k === 'open')], ['done', '완료', T.filter(t => ['done', 'lateDone'].includes(taskState(t).k))]];
       body = g.map(([k, n, ts]) => `<h3 class="fm-h">${n} <span class="hint">${ts.length}</span></h3>${taskList(ts.sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))))}`).join('');
@@ -83,6 +85,20 @@ with (APP) {
       <nav class="fm-nav" aria-label="현장 모드 메뉴">${[['today', '오늘', '<path d="M4 11.5 12 5l8 6.5V20H4z"/>'], ['stores', '내 매장', '<path d="M4 9.5 5.5 4h13L20 9.5M5.5 12v8h13v-8"/>'], ['tasks', '업무', '<path d="M5 6h14M5 12h14M5 18h9"/>'], ['log', '기록', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>']].map(([k, n, ic]) => `<button type="button" class="${ST.view === k ? 'on' : ''}" data-v="${k}" aria-current="${ST.view === k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${n}</button>`).join('')}<button type="button" data-v="exit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>나가기</button></nav></div>`;
     bind(el);
   }
+  // 내(또는 고른 담당자) 방문 일정: 미실시 · 오늘 · 7일 안
+  function planBlock(rows){
+    const VS = window.VISITS, td = today(), wk = new Date(); wk.setDate(wk.getDate() + 7); const wks = wk.toLocaleDateString('sv');
+    const ids = new Set(rows.map(r => r.id));
+    const ps = (ST.rows || []).filter(c => c.kind === '방문' && c.status === '예정' && ids.has(c.store_id) && c.date <= wks).sort((a, b) => (a.date + VS.timeOf(a)).localeCompare(b.date + VS.timeOf(b)));
+    const nm = c => (DATA.stores.find(s => s.id === c.store_id) || {}).name || c.store_id;
+    const card = (c, i) => { const s = c.date < td ? 'miss' : c.date === td ? 'today' : 'plan';
+      return `<div class="fm-card fm-plan p-${s}" style="--d:${i * 60}ms"><div class="fm-c-h"><b>${H(nm(c))}</b><span class="fm-pd">${s === 'miss' ? '미실시 · ' : s === 'today' ? '오늘 · ' : ''}${H(c.date.slice(5).replace('-', '/'))}${VS.timeOf(c) ? ' ' + VS.timeOf(c) : ''}</span></div>
+        <p>${H(VS.purposeOf(c) || '방문')}</p><div class="fm-c-a"><button type="button" data-visit="${H(c.store_id)}" data-plan="${H(c.id)}">${s === 'plan' ? '미리 기록' : '방문 시작'}</button><button type="button" class="ghost" data-vedit="${H(c.id)}" data-vdate="${H(c.date)}">바꾸기</button></div></div>`; };
+    return `<div class="fm-h-row"><h3 class="fm-h">방문 일정 <span class="hint">${ps.length}건</span></h3><button type="button" class="ghost fm-add" data-vplanstore="">+ 일정 잡기</button></div>
+      <div class="fm-list">${ps.slice(0, 6).map(card).join('') || '<p class="hint">잡힌 방문 일정이 없습니다. ‘+ 일정 잡기’로 잡으면 업무 캘린더에 보입니다.</p>'}</div>`;
+  }
+  // 캘린더의 방문 일정에서 ‘방문 기록하기’를 누르면
+  window.DR_C_visit = (sid, plan) => { ST.form = {sid, plan, date: today(), chk: {}, req: '', fol: '', due: '', memo: ''}; ST.visits = ST.visits || null; if (tab !== 'field') DR.go('field'); else render(); window.scrollTo(0, 0); };
   function callBtn(sid){ const I = DR.X && DR.X.ok ? (DR.X.stores[sid] || {}) : {}; const ph = I.phone || I.mphone; return ph ? `<a class="ghost fm-call" href="tel:${H(String(ph).replace(/[^\d+]/g, ''))}">전화</a>` : ''; }
   function taskList(ts){
     if (!ts.length) return '<p class="hint">없습니다.</p>';
@@ -92,7 +108,7 @@ with (APP) {
   }
   function teamVisits(){
     const m = today().slice(0, 7), ps = people();
-    const rows = ps.map(p => { const sids = Object.keys(ORG.assign).filter(s => ORG.assign[s] === p.id), v = ST.rows.filter(c => c.kind === '방문' && c.date >= m + '-01' && sids.includes(c.store_id));
+    const rows = ps.map(p => { const sids = Object.keys(ORG.assign).filter(s => ORG.assign[s] === p.id), v = ST.rows.filter(c => c.kind === '방문' && c.status !== '예정' && c.date >= m + '-01' && c.date <= today() && sids.includes(c.store_id));
       const cover = new Set(v.map(c => c.store_id)).size; return {p, n: sids.length, v: v.length, cover}; }).sort((a, b) => a.cover / (a.n || 1) - b.cover / (b.n || 1));
     return `<h3 class="fm-h">담당자별 이번 달 방문 <span class="hint">본부장 보기</span></h3><div class="fm-list">${rows.map(x => `<div class="fm-row"><div><b>${H(x.p.name)}</b><p>${x.v}회 · 담당 ${x.n}곳 중 ${x.cover}곳 방문</p></div>${DR.meter(x.cover / (x.n || 1), {cls: x.cover / (x.n || 1) < .3 ? 'crit' : 'ok'})}</div>`).join('')}</div>`;
   }
@@ -100,7 +116,11 @@ with (APP) {
     el.querySelectorAll('.fm-nav [data-v]').forEach(b => b.onclick = () => { if (b.dataset.v === 'exit') { document.body.classList.remove('dr-field-on'); return DR.go('dash'); } ST.view = b.dataset.v; render(); window.scrollTo(0, 0); });
     if ($('#cWho')) $('#cWho').onchange = e => { ST.who = e.target.value; render(); };
     if ($('#cQ')) $('#cQ').oninput = e => { clearTimeout(ST._t); ST._t = setTimeout(() => { ST.q = e.target.value.trim(); render(); const q = $('#cQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 200); };
-    el.querySelectorAll('[data-visit]').forEach(b => b.onclick = () => { ST.form = {sid: b.dataset.visit, date: today(), chk: {}, req: '', fol: '', due: '', memo: ''}; render(); window.scrollTo(0, 0); });
+    el.querySelectorAll('[data-visit]').forEach(b => b.onclick = () => { ST.form = {sid: b.dataset.visit, plan: b.dataset.plan || null, date: today(), chk: {}, req: '', fol: '', due: '', memo: ''}; render(); window.scrollTo(0, 0); });
+    if (window.VISITS) {
+      el.querySelectorAll('[data-vplanstore]').forEach(b => b.onclick = () => window.VISITS.plan({sid: b.dataset.vplanstore || undefined}));
+      el.querySelectorAll('[data-vedit]').forEach(b => b.onclick = () => window.VISITS.load(b.dataset.vdate.slice(0, 7)).then(() => window.VISITS.openVisit(b.dataset.vedit)));
+    }
     el.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { document.body.classList.remove('dr-field-on'); openRisk(b.dataset.rep, [b.dataset.rep]); });
     el.querySelectorAll('[data-lane]').forEach(b => b.onclick = () => { const t = ORG.tasks.find(x => x.id === b.dataset.tid); if (!t || t.lane === b.dataset.lane) return;
       mutate(() => { t.lane = b.dataset.lane; (t.log = t.log || []).push([new Date().toLocaleString('sv'), `→ ${LANES.find(x => x[0] === t.lane)[1]}`]); });
@@ -111,7 +131,7 @@ with (APP) {
     const F = ST.form, r = storeRows(DATA.cur).find(x => x.id === F.sid); if (!r) { ST.form = null; return render(); }
     const v = ST.visits[r.id];
     el.innerHTML = `<div class="dr dr-c fm fm-form">
-      <div class="fm-top"><button type="button" class="ghost" id="fBack">← 취소</button><div><span class="dr-kicker">방문 기록</span><h2>${H(r.name)}</h2><span class="hint">${v ? `지난 방문 ${H(v.date)} · ${H(v.title || '')}` : '첫 방문 기록'}</span></div></div>
+      <div class="fm-top"><button type="button" class="ghost" id="fBack">← 취소</button><div><span class="dr-kicker">방문 기록</span><h2>${H(r.name)}</h2><span class="hint">${F.plan ? '잡아 둔 방문 일정을 기록으로 바꿉니다 · ' : ''}${v ? `지난 방문 ${H(v.date)} · ${H(v.title || '')}` : '첫 방문 기록'}</span></div></div>
       <label class="fm-lbl" for="fDate">날짜</label><input type="date" id="fDate" value="${H(F.date)}">
       <h3 class="fm-h">점검 <span class="hint">누르면 양호 → 주의 → 문제</span></h3>
       <div class="fm-checks">${CHECK.map(([k, n]) => { const s = F.chk[k] || ''; return `<button type="button" class="fm-chk ${s}" data-k="${k}" aria-label="${n} ${s ? LV.find(x => x[0] === s)[1] : '안 봄'}"><b>${n}</b><span>${s ? LV.find(x => x[0] === s)[1] : '안 봄'}</span></button>`; }).join('')}</div>
@@ -134,10 +154,12 @@ with (APP) {
       const lines = t => t.split(/\n+/).map(x => x.trim()).filter(Boolean);
       const body = typeof CMX !== 'undefined' && CMX.minutes ? CMX.minutes({date: F.date, kind: '방문', storeName: r.name, owner: ME.name, topics: probs.map(x => x[1]), requests: lines(F.req), followups: lines(F.fol), etc: [chkTxt && '점검: ' + chkTxt, F.memo].filter(Boolean), due: F.due, status: F.fol.trim() ? '진행' : '완료'}) : raw;
       $('#fSave').disabled = true; $('#fSave').textContent = '저장 중…';
+      // 이 매장에 잡아 둔 방문 일정(오늘까지, 내가 잡은 것)이 있으면 그 줄을 방문 기록으로 바꿈
+      const planId = F.plan || (window.VISITS ? ((ST.rows || []).filter(c => c.kind === '방문' && c.status === '예정' && c.store_id === r.id && c.date <= F.date && window.VISITS.mine(c)).sort((a, b) => b.date.localeCompare(a.date))[0] || {}).id : null);
       try {
-        await rpc('portal_comm_save', {p: {store_id: r.id, date: F.date, kind: '방문', title, requests: lines(F.req).join(' / '), followup: lines(F.fol).join(' / '), due: F.due || null, status: F.fol.trim() ? '진행' : '완료', body, raw, topics: probs.map(x => x[1])}});
+        await rpc('portal_comm_save', {p: {id: planId || undefined, store_id: r.id, date: F.date, kind: '방문', title, requests: lines(F.req).join(' / '), followup: lines(F.fol).join(' / '), due: F.due || null, status: F.fol.trim() ? '진행' : '완료', body, raw, topics: probs.map(x => x[1])}});
         el.querySelector('.fm-form').insertAdjacentHTML('beforeend', `<div class="fm-done" role="status"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><b>방문을 저장했습니다</b></div>`);
-        ST.form = null; await loadVisits(true);
+        ST.form = null; await loadVisits(true); if (window.VISITS && planId) window.VISITS.refresh();
         setTimeout(() => { if (tab === 'field') render(); }, 1100);
       } catch (e) { toast('저장하지 못했습니다: ' + e.message); $('#fSave').disabled = false; $('#fSave').textContent = '방문 저장'; }
     };

@@ -6,7 +6,7 @@ with (APP) {
      전체 지도(규모 × 성장 4분면) → 매장 타일 → 매장 360(계약·임대·면담·시설·인력·매출 구성·식자재·업무·소통). */
 (() => {
   const H = DR.esc;
-  const ST = {type: '', team: '', q: '', sort: 'low', sid: null, qsc: null};
+  const ST = {type: '', team: '', q: '', sort: 'low', sid: null, qsc: null, quad: null};
   const W = {trend: 25, size: 20, cost: 20, ops: 15, care: 20};
   const NAME = {trend: '매출 흐름', size: '규모(동료 대비)', cost: '원가·사입', ops: '운영', care: '관리'};
   const BAND = s => s == null ? ['n', '자료 없음'] : s >= 80 ? ['ok', '건강'] : s >= 60 ? ['mid', '보통'] : s >= 40 ? ['warn', '주의'] : ['crit', '위험'];
@@ -63,7 +63,18 @@ with (APP) {
     const avgS = rows.filter(x => x.S.total != null).reduce((a, x, _, A) => a + x.S.total / A.length, 0);
     const teams = ORG.depts.filter(d => d.kind !== '지원');
     // 4분면: x = 규모 백분위, y = 전월 대비
+    const QP = DR.quad ? DR.quad.prep(rows.map(x => ({id: x.r.id, name: x.r.name, type: x.r.type, person: x.r.person, avg: x.r.avg, pavg: x.r.pavg, chg: x.r.chg, score: x.S.total, band: BAND(x.S.total)[0]})), {직영: median(C.peer['직영']), 가맹: median(C.peer['가맹'])}) : null;
+    const tilesRows = QP && ST.quad ? rows.filter(x => { const d = QP.it.find(y => y.id === x.r.id); return d && d.q === ST.quad; }) : rows;
     const Wd = 640, Hd = 330, P = 34;
+    const oldQuad = () => `<section class="card"><div class="card-h"><h3>규모 × 성장 지도</h3><span class="hint">점을 누르면 매장 360</span></div>
+          <svg class="dr-quad" viewBox="0 0 ${Wd} ${Hd}" role="img" aria-label="매장 규모와 성장 4분면">
+            <rect x="${P}" y="${P / 2}" width="${Wd - 2 * P}" height="${Hd - P}" rx="14" class="q-bg"/>
+            <line x1="${Wd / 2}" x2="${Wd / 2}" y1="${P / 2}" y2="${Hd - P / 2}" class="q-ax"/><line x1="${P}" x2="${Wd - P}" y1="${Hd / 2}" y2="${Hd / 2}" class="q-ax"/>
+            <text x="${Wd - P - 8}" y="${P + 6}" text-anchor="end" class="q-lb">크고 오르는 매장</text><text x="${P + 8}" y="${P + 6}" class="q-lb">작지만 오르는 매장</text>
+            <text x="${Wd - P - 8}" y="${Hd - P}" text-anchor="end" class="q-lb">크지만 꺾이는 매장</text><text x="${P + 8}" y="${Hd - P}" class="q-lb warn">작고 내려가는 매장</text>
+            <text x="${Wd / 2}" y="${Hd - 4}" text-anchor="middle" class="q-ax-t">← 하루 매출 작음 · 같은 구분 안에서 · 큼 →</text>
+            ${dots.map((d, i) => `<circle class="q-dot bd-${BAND(d.x.S.total)[0]}" cx="${d.cx.toFixed(1)}" cy="${d.cy.toFixed(1)}" r="${d.x.r.type === '직영' ? 7 : 5.5}" style="--d:${Math.min(i, 120) * 8}ms" data-sid="${H(d.x.r.id)}" tabindex="0"><title>${H(d.x.r.name)} · ${d.x.S.total == null ? '–' : Math.round(d.x.S.total) + '점'} · 전월 대비 ${DR.sgn(d.x.r.chg)}</title></circle>`).join('')}
+          </svg><p class="desc">세로 = 하루 매출 전월 대비(±30%에서 자름), 가로 = 같은 구분 안 하루 매출 순위. 큰 점 = 직영.</p></section>`;
     const dots = rows.filter(x => x.r.avg && x.r.chg != null).map(x => { const px = DR.pctRank(x.r.avg, C.peer[x.r.type]) ?? .5, py = Math.max(-.3, Math.min(.3, x.r.chg));
       return {x, cx: P + px * (Wd - 2 * P), cy: Hd / 2 - py / .3 * (Hd / 2 - P)}; });
     el.innerHTML = `<div class="dr dr-b">
@@ -77,32 +88,25 @@ with (APP) {
         <input type="search" id="bQ" class="dr-sel" placeholder="매장·지역·담당 찾기" value="${H(ST.q)}">
       </div>
       <div class="dr-bands" role="img" aria-label="${bands.map(x => BAND({crit: 30, warn: 50, mid: 70, ok: 90}[x.b])[1] + ' ' + x.n + '곳').join(', ')}">${bands.map((x, i) => x.n ? `<div class="bd-${x.b}" style="flex:${x.n};--d:${i * 90}ms"><b>${x.n}</b><span>${BAND({crit: 30, warn: 50, mid: 70, ok: 90}[x.b])[1]}</span></div>` : '').join('')}</div>
-      <div class="dr-grid2 b-top">
-        <section class="card"><div class="card-h"><h3>규모 × 성장 지도</h3><span class="hint">점을 누르면 매장 360</span></div>
-          <svg class="dr-quad" viewBox="0 0 ${Wd} ${Hd}" role="img" aria-label="매장 규모와 성장 4분면">
-            <rect x="${P}" y="${P / 2}" width="${Wd - 2 * P}" height="${Hd - P}" rx="14" class="q-bg"/>
-            <line x1="${Wd / 2}" x2="${Wd / 2}" y1="${P / 2}" y2="${Hd - P / 2}" class="q-ax"/><line x1="${P}" x2="${Wd - P}" y1="${Hd / 2}" y2="${Hd / 2}" class="q-ax"/>
-            <text x="${Wd - P - 8}" y="${P + 6}" text-anchor="end" class="q-lb">크고 오르는 매장</text><text x="${P + 8}" y="${P + 6}" class="q-lb">작지만 오르는 매장</text>
-            <text x="${Wd - P - 8}" y="${Hd - P}" text-anchor="end" class="q-lb">크지만 꺾이는 매장</text><text x="${P + 8}" y="${Hd - P}" class="q-lb warn">작고 내려가는 매장</text>
-            <text x="${Wd / 2}" y="${Hd - 4}" text-anchor="middle" class="q-ax-t">← 하루 매출 작음 · 같은 구분 안에서 · 큼 →</text>
-            ${dots.map((d, i) => `<circle class="q-dot bd-${BAND(d.x.S.total)[0]}" cx="${d.cx.toFixed(1)}" cy="${d.cy.toFixed(1)}" r="${d.x.r.type === '직영' ? 7 : 5.5}" style="--d:${Math.min(i, 120) * 8}ms" data-sid="${H(d.x.r.id)}" tabindex="0"><title>${H(d.x.r.name)} · ${d.x.S.total == null ? '–' : Math.round(d.x.S.total) + '점'} · 전월 대비 ${DR.sgn(d.x.r.chg)}</title></circle>`).join('')}
-          </svg><p class="desc">세로 = 하루 매출 전월 대비(±30%에서 자름), 가로 = 같은 구분 안 하루 매출 순위. 큰 점 = 직영.</p></section>
+      <div class="dr-grid2 b-top${QP ? ' qd-on' : ''}">
+        ${QP ? DR.quad.html(QP, ST) : oldQuad()}
         <section class="card"><div class="card-h"><h3>점수 계산</h3></div>
           <ul class="dr-wlist">${Object.keys(W).map(k => `<li><b>${NAME[k]}</b><em>${W[k]}점</em><span>${{trend: '하루 매출 전월·3개월 전 대비', size: '같은 직영/가맹 안에서 하루 매출 순위', cost: '가맹: 사입 비율 ÷ 중앙값 · 직영: 식재료율 구간', ops: '영업일 ÷ 달력 날수', care: 'QSC · 면담 등급 · 열린 시설/인력 요청 · 임대 만료 · 기한 지난 업무'}[k]}</span></li>`).join('')}</ul>
           <p class="desc">자료가 없는 갈래는 빼고 나머지로 100점 환산합니다. 80점 이상 건강 · 60 보통 · 40 주의 · 그 아래 위험.</p></section>
       </div>
-      <div class="dr-tiles">${rows.slice(0, 120).map((x, i) => { const b = BAND(x.S.total);
+      <div class="dr-tiles">${tilesRows.slice(0, 120).map((x, i) => { const b = BAND(x.S.total);
         return `<button type="button" class="dr-tile bd-${b[0]}" data-sid="${H(x.r.id)}" style="--d:${Math.min(i, 40) * 18}ms">
           <span class="t-top"><b>${H(x.r.name)}</b><span class="tag ${x.r.type === '직영' ? 'd' : 'f'}">${x.r.type === '직영' ? '직' : '가'}</span></span>
           <span class="t-mid"><strong>${x.S.total == null ? '–' : Math.round(x.S.total)}</strong>${DR.spark(DATA.months.map(m => DR.perDay(x.r.s, m)), {w: 92, h: 30})}</span>
           <span class="t-bot">${x.S.weak ? `약한 곳: ${NAME[x.S.weak]}` : '자료 없음'}<em>${H(x.r.person || '미배정')}</em></span></button>`; }).join('')}
-        ${rows.length > 120 ? `<p class="hint">${rows.length - 120}곳 더 있음 — 찾기로 좁혀 보세요</p>` : ''}${!rows.length ? '<p class="hint">조건에 맞는 매장이 없습니다.</p>' : ''}</div>
+        ${tilesRows.length > 120 ? `<p class="hint">${tilesRows.length - 120}곳 더 있음 — 찾기로 좁혀 보세요</p>` : ''}${!tilesRows.length ? '<p class="hint">조건에 맞는 매장이 없습니다.</p>' : ''}</div>
     </div>`;
     el.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { ST.type = b.dataset.type; render(); });
     $('#bTeam').onchange = e => { ST.team = e.target.value; render(); };
     $('#bSort').onchange = e => { ST.sort = e.target.value; render(); };
     $('#bQ').oninput = e => { clearTimeout(ST._t); ST._t = setTimeout(() => { ST.q = e.target.value.trim(); render(); $('#bQ').focus(); const v = $('#bQ').value; $('#bQ').setSelectionRange(v.length, v.length); }, 250); };
-    el.querySelectorAll('[data-sid]').forEach(b => { b.onclick = () => open(b.dataset.sid); b.onkeydown = e => { if (e.key === 'Enter') open(b.dataset.sid); }; });
+    el.querySelectorAll(QP ? '.dr-tile[data-sid]' : '[data-sid]').forEach(b => { b.onclick = () => open(b.dataset.sid); b.onkeydown = e => { if (e.key === 'Enter') open(b.dataset.sid); }; });
+    if (QP) DR.quad.bind(el, {open, setQuad: q => { ST.quad = ST.quad === q ? null : q; render(); }});
   }
 
   function open(sid){ ST.sid = sid; if (tab !== 'health') DR.go('health'); else render(); window.scrollTo(0, 0); }

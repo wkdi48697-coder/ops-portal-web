@@ -1,0 +1,161 @@
+/* 테스트 판(/lab/) 전용 — 새 규모×성장 지도 · SV 방문 일정 */
+
+/* ---------- 규모 × 성장 지도 ---------- */
+.b-top.qd-on{grid-template-columns:minmax(0,2.3fr) minmax(250px,1fr)}
+.qd-card .card-h .hint{font-size:12px}
+.qd-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px}
+.qd-lg{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 11px;border-radius:999px;background:var(--bg);color:var(--ink2);font-size:12.5px;font-weight:600;border:1px solid transparent;transition:background-color .15s ease,border-color .15s ease,transform .15s ease}
+.qd-lg i{width:10px;height:10px;border-radius:50%;background:var(--bc)}
+.qd-lg b{color:var(--ink);font-variant-numeric:tabular-nums}
+.qd-lg:hover{transform:translateY(-1px)}
+.qd-lg[aria-pressed="true"]{border-color:var(--bc);background:color-mix(in srgb,var(--bc) 12%,var(--card))}
+.qd-shape{display:inline-flex;align-items:center;gap:5px;margin-left:auto;font-size:12px;color:var(--ink3)}
+.qd-shape i{width:9px;height:9px;border-radius:50%;background:var(--ink3);display:inline-block}
+.qd-shape i.big{width:13px;height:13px}
+.qd-shape i+i,.qd-shape i:not(.big){margin-left:6px}
+.qd-clear{font-size:12px}
+.qd-wrap{position:relative}
+.qd-svg{width:100%;height:auto;display:block;overflow:visible}
+.qd-bg{fill:var(--bg)}
+.qd-tint{transition:opacity .3s ease;transform-box:view-box}
+.qd-tint.t-ne{fill:color-mix(in srgb,var(--good) 9%,transparent)}
+.qd-tint.t-sw{fill:color-mix(in srgb,var(--crit) 9%,transparent)}
+.qd-tint.t-nw,.qd-tint.t-se{fill:color-mix(in srgb,var(--ink) 6%,transparent)}
+.qd-tint.dim{opacity:.35}
+.qd-grid line{stroke:var(--grid);stroke-width:1}
+.qd-grid line.zero{stroke:var(--ink3);stroke-width:1.2;stroke-dasharray:4 4;opacity:.7}
+.qd-ax text{font-size:11.5px;fill:var(--ink3);font-variant-numeric:tabular-nums}
+.qd-ax text.zero{fill:var(--ink2);font-weight:700}
+.qd-ax .qd-axt{font-size:11.5px;fill:var(--ink2);font-weight:600}
+.qd-q{cursor:pointer;outline:none}
+.qd-qn{font-size:22px;font-weight:800;fill:var(--ink);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.qd-qn tspan+tspan{font-size:12px;font-weight:600;fill:var(--ink3)}
+.qd-ql{font-size:11.5px;font-weight:600;fill:var(--ink3)}
+.qd-q.q-sw .qd-qn,.qd-q.q-sw .qd-ql{fill:var(--crit)}
+.qd-q.q-ne .qd-qn{fill:var(--good)}
+.qd-q{transition:opacity .2s ease}
+.qd-q:hover,.qd-q:focus-visible{opacity:.75}
+.qd-q.on .qd-ql{text-decoration:underline;text-underline-offset:3px}
+.qd-dot{cursor:pointer;outline:none;transition:opacity .2s ease}
+.qd-dot .hit{fill:transparent}
+.qd-dot .m{fill:var(--bc);stroke:var(--card);stroke-width:2;transform-box:fill-box;transform-origin:center;transition:transform .2s cubic-bezier(.16,1,.3,1)}
+.qd-dot.bd-mid .m,.qd-dot.bd-n .m{fill:var(--ink3)}
+.qd-dot .ar{fill:none;stroke:var(--bc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.qd-dot.off{opacity:.14}
+.qd-svg.qd-band .qd-dot:not(.bsel){opacity:.14}
+.qd-svg.qd-hover .qd-dot:not(.hl){opacity:.22}
+.qd-dot.hl .m,.qd-dot:focus-visible .m{transform:scale(1.55)}
+.qd-dot:focus-visible .m{stroke:var(--ink);stroke-width:1.5}
+.qd-names text{font-size:12px;font-weight:700;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round;pointer-events:none;transition:opacity .2s ease}
+.qd-names text.bd-crit{fill:var(--crit)}
+.qd-svg.qd-hover .qd-names text{opacity:.15}
+.qd-cross{pointer-events:none;opacity:0;transition:opacity .15s ease}
+.qd-cross.on{opacity:1}
+.qd-cross line{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.55}
+.qd-cross rect{fill:var(--tone-dark)}
+.qd-cross text{font-size:11.5px;font-weight:700;fill:var(--tone-dark-ink);font-variant-numeric:tabular-nums}
+.qd-tip{position:absolute;left:0;top:0;z-index:5;width:240px;padding:12px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:0 14px 36px rgba(0,0,0,.16);pointer-events:none;opacity:0;transition:opacity .15s ease}
+.qd-tip.on{opacity:1}
+.qd-tip .qt-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.qd-tip .qt-h b{font-size:14px}
+.qd-tip .qt-band{display:flex;align-items:center;gap:6px;margin:6px 0 8px;font-size:12px;color:var(--ink2);font-weight:600}
+.qd-tip .qt-band i{width:9px;height:9px;border-radius:50%;background:var(--bc)}
+.qd-tip .qt-band.bd-mid i{background:var(--ink3)}
+.qd-tip .qt-band b{color:var(--ink)}
+.qd-tip .qt-band span{margin-left:auto;color:var(--ink3);font-weight:500}
+.qd-tip dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;font-size:12.5px}
+.qd-tip dt{color:var(--ink3)}
+.qd-tip dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.qd-tip dd em{font-style:normal;font-weight:600;color:var(--ink3);margin-left:4px}
+.qd-tip dd.up,.qd-tip dd.down{justify-self:end}
+.qd-tip small{display:block;margin-top:8px;color:var(--ink3);font-size:11.5px}
+.qd-tbl{margin-top:10px}
+.qd-tbl summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink2);padding:4px 0}
+.qd-tblw{max-height:340px;overflow:auto;margin-top:6px;border-radius:12px}
+.qd-tblw td,.qd-tblw th{white-space:nowrap;text-align:right}
+.qd-tblw .l{text-align:left}
+/* 처음 그릴 때: 바탕 칸이 가운데서 펼쳐지고 눈금이 차례로 떠오름 */
+.qd-intro .qd-tint{animation:qdTint .7s cubic-bezier(.16,1,.3,1) both}
+.qd-intro .qd-grid{animation:qdFade .5s ease-out both}
+.qd-intro .qd-ax text:not(.qd-axt){animation:qdUp .45s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--d,0ms)}
+.qd-intro .qd-q{animation:qdFade .5s ease-out .35s both}
+.qd-names text{animation:qdFade .4s ease-out both;animation-delay:var(--d,0ms)}
+@keyframes qdTint{from{transform:scale(0);opacity:0}to{transform:none;opacity:1}}
+@keyframes qdFade{from{opacity:0}to{opacity:1}}
+@keyframes qdUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(max-width:960px){.b-top.qd-on{grid-template-columns:minmax(0,1fr)}.qd-shape{margin-left:0}.qd-tip{width:210px}}
+@media(prefers-reduced-motion:reduce){.qd-intro *,.qd-names text{animation:none!important}.qd-dot .m,.qd-tip,.qd-cross{transition:none}}
+.qd-tint,.qd-bg,.qd-grid{pointer-events:none}
+.qd-qhit{fill:transparent;transition:fill .15s ease}
+.qd-q:hover .qd-qhit,.qd-q:focus-visible .qd-qhit{fill:color-mix(in srgb,var(--card) 70%,transparent)}
+.qd-q:hover,.qd-q:focus-visible{opacity:1}
+
+/* ---------- SV 방문 일정 ---------- */
+.cv-mode{display:inline-flex;gap:4px;padding:3px;border-radius:999px;background:var(--bg);margin-right:8px}
+.cv-mode .chip{min-height:28px;padding:3px 12px;font-size:12px;border:0;background:transparent}
+.cv-mode .chip.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#calVisit{margin-left:2px}
+/* 캘린더 칸의 방문: 핀 + 이름, 팀 색 테두리. 예정 = 점선, 방문함 = 채움, 미실시 = 빨강 */
+.cv{display:flex;align-items:center;gap:4px;width:100%;min-height:0;padding:3px 6px;border-radius:7px;font-size:11.5px;font-weight:500;text-align:left;
+  background:transparent;color:var(--ink);border:1px dashed color-mix(in srgb,var(--tc) 70%,var(--line));animation:cvIn .35s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i,0) * 12ms);transition:transform .15s ease,background-color .15s ease}
+.cv svg{flex:none;width:12px;height:12px;fill:none;stroke:var(--tc);stroke-width:1.6}
+.cv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv b{font-weight:700}
+.cv.v-done{border-style:solid;background:color-mix(in srgb,var(--tc) 14%,var(--card))}
+.cv.v-done svg{fill:color-mix(in srgb,var(--tc) 35%,transparent)}
+.cv.v-miss{border-color:var(--crit);color:var(--crit);background:var(--critbg)}
+.cv.v-miss svg{stroke:var(--crit)}
+.cv:hover{transform:translateX(2px);background:color-mix(in srgb,var(--tc) 10%,var(--card))}
+@keyframes cvIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.cv-side{margin-top:4px}
+.cv-sum{grid-template-columns:repeat(3,1fr)}
+.cal-sum b.good{color:var(--good)}
+.cvl i{background:var(--tc)}
+.cvl.v-plan i{background:repeating-linear-gradient(180deg,var(--tc) 0 4px,transparent 4px 7px)}
+.cvl.v-miss{border-color:color-mix(in srgb,var(--crit) 40%,var(--line))}
+.cvl.v-miss em,.cvl.v-miss small{color:var(--crit)}
+.cv-h4{font-size:13px;margin:14px 0 8px}
+/* 일정 잡기 창 */
+.cv-form{display:grid;gap:12px;margin:12px 0 4px}
+.cv-form label{display:grid;gap:5px;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.cv-form select,.cv-form input,.cv-form textarea{font:inherit;font-size:14px}
+.cv-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cv-pur{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px}
+.cv-pur legend{font-size:12.5px;font-weight:600;color:var(--ink2);margin-bottom:6px;padding:0}
+.cv-pur label.chip{display:inline-flex;align-items:center;cursor:pointer;font-weight:600;color:var(--ink);transition:background-color .15s ease,transform .15s ease}
+.cv-pur label.chip:active{transform:scale(.97)}
+.cv-pur input{position:absolute;opacity:0;pointer-events:none}
+.cv-pur label.chip:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.cv-detail{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 10px;font-size:13px;color:var(--ink2)}
+.cv-st{font-weight:800;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--bg);color:var(--ink)}
+.cv-st.v-done{background:var(--goodbg);color:var(--good)}.cv-st.v-miss{background:var(--critbg);color:var(--crit)}
+.cv-warn{padding:10px 12px;border-radius:12px;background:var(--critbg);color:var(--crit);font-size:13px}
+.cv-del{color:var(--crit)}
+/* 현장 모드: 방문 일정 카드 */
+.fm-h-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fm-add{min-height:34px;font-size:13px}
+.fm-plan{border-left:4px solid var(--ink3)}
+.fm-plan.p-today{border-left-color:var(--ink)}
+.fm-plan.p-miss{border-left-color:var(--crit)}
+.fm-pd{font-size:12px;font-weight:700;color:var(--ink2);font-variant-numeric:tabular-nums}
+.fm-plan.p-miss .fm-pd{color:var(--crit)}
+/* 일일 보고서 끝: SV 방문 */
+.rep-visit{margin-top:18px;padding:14px 16px;border-radius:16px;background:var(--bg);animation:qdUp .4s cubic-bezier(.16,1,.3,1) both}
+.rep-visit h2{font-size:15px;margin:0 0 6px}
+@media(max-width:700px){.cv span{display:none}.cv{justify-content:center;padding:2px}.cv-2{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.cv,.rep-visit{animation:none!important}}
+.qd-names text.off{opacity:.15}
+.cv-mode .chip,.cv-mode .chip.on{color:var(--ink2)}
+.cv-mode .chip.on{background:var(--card);color:var(--ink);font-weight:700}
+.cv-pur label.chip{border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.cv-pur label.chip.on{background:var(--tone-dark);border-color:var(--tone-dark);color:var(--tone-dark-ink)}
+.cv-form input,.cv-form select,.cv-form textarea{width:100%;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.cv-form label>span{display:flex;gap:6px;align-items:baseline}
+/* 색약 검사(dataviz 검사기) 통과: 밝은 화면 지도에서만 주의 색을 밝게 → 위험(빨강)과 구분 */
+html:not([data-theme="dark"]) .qd-card .bd-warn{--bc:#cf9a12}
+/* 위험 점은 바깥 고리로 모양도 다르게 (색만으로 구분하지 않기) */
+.qd-dot.bd-crit .m{stroke:var(--crit);stroke-width:1.5;paint-order:fill}
+.qd-dot.bd-crit .ring{fill:none;stroke:var(--crit);stroke-width:1.5;opacity:.55}
+.qd-lg i.ring{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px color-mix(in srgb,var(--bc) 60%,transparent)}
+@media(max-width:639px){.qd-qn{font-size:18px}.qd-ql{font-size:10.5px}.qd-ax text,.qd-ax .qd-axt{font-size:10.5px}.qd-names text{font-size:11px}.qd-legend{gap:4px}.qd-lg{padding:3px 9px}}
+.qd-wait .qd-dot,.qd-wait .qd-tint,.qd-wait .qd-q,.qd-wait .qd-names{opacity:0}
