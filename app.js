@@ -126,14 +126,21 @@ async function saveNow(){
         }
       }
     }
-    const bt = Object.fromEntries(base.tasks.map(t => [t.id, t])), ct = Object.fromEntries(cur.tasks.map(t => [t.id, t]));
+    const bt = Object.fromEntries(base.tasks.map(t => [t.id, t])), ct = Object.fromEntries(cur.tasks.map(t => [t.id, t])), pushEv = [];
     for (const id of new Set([...Object.keys(bt), ...Object.keys(ct)])) {
       if (J(bt[id]) === J(ct[id])) continue;
       try {
         if (!ct[id]) await rpc('portal_delete_task', {p_id: id});
-        else { const r = await rpc('portal_save_task', {p: ct[id]}); if (r.denied && r.denied.length) denied.push('업무 수정 일부'); }
+        else {
+          const r = await rpc('portal_save_task', {p: ct[id]}); if (r.denied && r.denied.length) denied.push('업무 수정 일부');
+          // 앱을 닫아도 오는 알림: 새 지시(또는 담당자 변경) → 담당자, 완료 보고 → 지시한 사람·총괄
+          const was = bt[id], now = ct[id];
+          if (now.lane === '지시' && (!was || (was.who || '') !== (now.who || ''))) pushEv.push({id, kind: 'new'});
+          if (now.lane === '보고' && (!was || was.lane !== '보고')) pushEv.push({id, kind: 'report'});
+        }
       } catch (e) { denied.push(e.message); }
     }
+    if (pushEv.length) callFn('portal-push', {action: 'task', events: pushEv}).catch(() => {});   // 서버 알림이 아직 없으면 조용히 넘어감
     if (denied.length) { toast('권한이 없어 저장하지 않은 변경: ' + [...new Set(denied)].join(', ')); await loadOrg(); renderAll(); }
     else BASE = J(cur);
     setSave('저장됨 ' + new Date().toTimeString().slice(0, 5));
@@ -2641,7 +2648,7 @@ window.APP = {
   get DATA(){ return DATA; }, get ORG(){ return ORG; }, get INPUTS(){ return INPUTS; }, get ME(){ return ME; }, get SBC(){ return SBC; },
   get tab(){ return tab; }, set tab(v){ tab = v; }, get evTeam(){ return evTeam; }, set evTeam(v){ evTeam = v; },
   $, CMX, GR, LANES, TASK_PEN, TASK_ST, aiStore, autoRule, can, delta, deptName, deptOf, editTask, eok, grade, linkOf, median, mutate, openRisk,
-  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME,
+  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME, callFn,
 };
 // 내 컴퓨터(localhost)에서 가짜 자료로 화면 점검할 때만
 if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); };

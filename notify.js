@@ -9,7 +9,7 @@ window.NOTIFY = (() => {
   const now = () => new Date().toLocaleString('sv');
   const addDays = (ds, n) => { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv'); };
   const PRI = {h: '긴급', m: '보통', l: '낮음'};
-  let popped = false, swReg = null;
+  let popped = false, swReg = null, pushState = '';   // pushState: '' 모름 · on 이 기기 등록됨 · nosrv 서버 준비 전 · fail
 
   /* ---------- 나에게 해당하는 알림 ---------- */
   function items(){
@@ -62,6 +62,7 @@ window.NOTIFY = (() => {
     const canSys = 'Notification' in window && Notification.permission !== 'granted' && Notification.permission !== 'denied';
     p.innerHTML = `<div class="nt-h"><b>알림</b>${N.length ? `<button type="button" class="ghost" data-ackall>새 지시 모두 확인</button>` : ''}</div>
       ${canSys ? `<button type="button" class="nt-sys" data-sys>🔔 이 기기에서도 알림 받기 <small>새 업무 지시가 오면 휴대폰·PC 알림으로 알려 줍니다</small></button>` : ''}
+      ${'Notification' in window && Notification.permission === 'granted' ? `<div class="nt-on"><span>${pushState === 'on' ? '🔔 이 기기 알림 켜짐 · 앱을 닫아도 옵니다' : pushState === 'nosrv' ? '🔔 이 기기 알림 켜짐 · 포털이 열려 있을 때만 (서버 알림 준비 중)' : '🔔 이 기기 알림 켜짐'}</span>${pushState === 'on' ? '<button type="button" class="ghost" data-test>시험</button>' : ''}</div>` : ''}
       ${'Notification' in window && Notification.permission === 'denied' ? '<p class="hint nt-off">이 브라우저에서 알림이 꺼져 있습니다. 주소창 왼쪽 자물쇠 → 알림 → 허용으로 바꾸면 받을 수 있습니다.</p>' : ''}
       <div class="nt-list">${L.map(x => `<div class="nt-it k-${x.k}" data-id="${H(x.t.id)}" tabindex="0" role="button"><span class="nt-k">${H(x.txt)}</span><b>${H(x.t.title)}</b><small>${line(x.t)}${x.t.from ? ' · 지시 ' + H(x.t.from) : ''}</small>
         ${x.k === 'new' ? `<span class="nt-act"><button type="button" class="ghost" data-ack="${H(x.t.id)}">확인했어요</button><button type="button" data-start="${H(x.t.id)}">확인하고 시작</button></span>` : ''}</div>`).join('') || '<p class="hint nt-empty">새 알림이 없습니다.</p>'}</div>`;
@@ -71,6 +72,7 @@ window.NOTIFY = (() => {
     p.querySelectorAll('[data-start]').forEach(b => b.onclick = () => { ack([b.dataset.start], true); A.toast('확인하고 진행 중으로 옮겼습니다'); panel(); });
     const all = p.querySelector('[data-ackall]'); if (all) all.onclick = () => { ack(N.map(x => x.t.id)); A.toast(`새 업무 지시 ${N.length}건을 확인했습니다`); panel(); };
     const sy = p.querySelector('[data-sys]'); if (sy) sy.onclick = askSys;
+    const te = p.querySelector('[data-test]'); if (te) te.onclick = () => testPush();
   }
 
   /* ---------- 로그인 직후 안내 창 ---------- */
@@ -95,8 +97,34 @@ window.NOTIFY = (() => {
     try { if (swReg) await swReg.showNotification(title, o); else new Notification(title, o); } catch (e) {}
   }
   async function askSys(){
-    try { const r = await Notification.requestPermission(); if (r === 'granted') { A.toast('이 기기에서 알림을 받습니다'); sys('알림이 켜졌습니다', '새 업무 지시가 오면 이렇게 알려 드립니다.', 'nt-test'); } else A.toast('알림을 허용하지 않았습니다'); } catch (e) { A.toast('이 브라우저는 알림을 지원하지 않습니다'); }
+    try {
+      const r = await Notification.requestPermission();
+      if (r === 'granted') { await subscribe(); A.toast(pushState === 'on' ? '이 기기에서 알림을 받습니다 — 앱을 닫아도 옵니다' : '이 기기에서 알림을 받습니다 (포털이 열려 있을 때)'); if (pushState !== 'on') sys('알림이 켜졌습니다', '새 업무 지시가 오면 이렇게 알려 드립니다.', 'nt-test'); else testPush(true); }
+      else A.toast('알림을 허용하지 않았습니다');
+    } catch (e) { A.toast('이 브라우저는 알림을 지원하지 않습니다'); }
     panel();
+  }
+
+  /* ---------- 앱을 닫아도 오는 알림 (웹 푸시) — 서버 함수 portal-push ---------- */
+  const u8 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  const same = (a, b) => a && b && a.byteLength === b.byteLength && new Uint8Array(a).every((x, i) => x === b[i]);
+  async function subscribe(){
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready;
+      const {key} = await A.callFn('portal-push', {action: 'key'});
+      const ask = u8(key);
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !same(sub.options && sub.options.applicationServerKey, ask)) { await sub.unsubscribe(); sub = null; }   // 서버 키가 바뀌었으면 다시 등록
+      if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: ask});
+      const j = sub.toJSON();
+      await A.rpc('portal_push_save', {p: {endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200)}});
+      pushState = 'on';
+    } catch (e) { pushState = /portal_push_save|function|schema cache|키가 아직|Failed to send|non-2xx/i.test(e.message || '') ? 'nosrv' : 'fail'; }
+  }
+  async function testPush(quiet){
+    try { const r = await A.callFn('portal-push', {action: 'test'}); if (!quiet || !r.sent) A.toast(r.sent ? `시험 알림을 보냈습니다 (기기 ${r.sent}대)` : '등록된 기기가 없습니다 — 알림을 다시 켜 주세요'); }
+    catch (e) { A.toast('시험 알림을 보내지 못했습니다: ' + e.message); }
   }
 
   /* ---------- 매번 화면을 그릴 때 ---------- */
@@ -110,7 +138,7 @@ window.NOTIFY = (() => {
     if (!$('#ntPanel').classList.contains('hidden')) panel();
     // 처음 들어 와서 새 지시가 있으면 창으로 안내 (한 번만)
     const S = seen(), fresh = L.filter(x => (x.k === 'new' || x.k === 'report') && !S.has(x.k + ':' + x.t.id));
-    if (!popped) { popped = true; if (N.length && !document.querySelector('dialog[open]')) pop(N); }
+    if (!popped) { popped = true; if (N.length && !document.querySelector('dialog[open]')) pop(N); if ('Notification' in window && Notification.permission === 'granted') subscribe(); }
     else if (fresh.length) {
       // 열어 둔 채로 새 지시가 들어오면: 화면에 안내 + (다른 창을 보고 있으면) 기기 알림
       const fn = fresh.filter(x => x.k === 'new'), fr = fresh.filter(x => x.k === 'report');
