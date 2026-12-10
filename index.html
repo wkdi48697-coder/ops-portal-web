@@ -4,12 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>직영·가맹운영본부 포털</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#141414">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="운영포털">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..800&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="app.css?v=20261209feat">
 <link rel="stylesheet" href="theme.css?v=20261209feat">
 <link rel="stylesheet" href="motion.css?v=20261209feat">
-<link rel="stylesheet" href="features.css?v=20261211menu">
+<link rel="stylesheet" href="features.css?v=20261211task">
 <link rel="stylesheet" href="drafts/drafts.css?v=20261211all">
 <link rel="stylesheet" href="drafts/lab.css?v=20261211all">
 <script>(function(d){try{var t=localStorage.getItem('v2:theme')||'auto',p='mono';d.dataset.themeSet=t;d.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;d.dataset.pal=p;}catch(e){d.dataset.theme='light';d.dataset.pal='mono';}})(document.documentElement);</script>
@@ -361,7 +369,7 @@
 <script src="chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="app.js?v=20261211menu"></script>
+<script src="app.js?v=20261211task"></script>
 <script src="drafts/base.js?v=20261211all"></script>
 <script src="drafts/a.js?v=20261211all"></script>
 <script src="drafts/b.js?v=20261211all"></script>
@@ -369,6 +377,7 @@
 <script src="drafts/d.js?v=20261211all"></script>
 <script src="drafts/quad.js?v=20261211all"></script>
 <script src="drafts/visit.js?v=20261211all"></script>
+<script src="notify.js?v=20261211task"></script>
 <script src="theme.js?v=20261209feat"></script>
 </body>
 </html>

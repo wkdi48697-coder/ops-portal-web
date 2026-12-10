@@ -19,7 +19,7 @@ const ROLE_NAME = {admin: '관리자', head: '본부장', ceo: '대표', lead: '
 const PERMS = {
   admin: ['qsc.view', 'qsc.do', 'qsc.rule', 'comms.view', 'comms.sync', 'comms.setup', 'comms.report', 'comms.reportview', 'view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
   head: ['qsc.view', 'qsc.do', 'qsc.rule', 'comms.view', 'comms.sync', 'comms.setup', 'comms.report', 'comms.reportview', 'view.all', 'org.edit', 'score.edit', 'score.view', 'task.create', 'task.confirm', 'task.edit', 'assign.edit', 'input.edit', 'report.view', 'report.make', 'data.refresh', 'data.map', 'users'],
-  ceo: ['qsc.view', 'comms.view', 'comms.reportview', 'view.all', 'score.view', 'task.view', 'report.view'],
+  ceo: ['qsc.view', 'comms.view', 'comms.reportview', 'view.all', 'score.view', 'task.view', 'report.view', 'task.create', 'task.confirm'],   // 업무 지시는 SQL 2026-12-11_ceo_tasks 적용 후 저장됨
   lead: ['qsc.view', 'qsc.do', 'comms.view', 'comms.sync', 'score.view', 'task.create', 'task.edit', 'assign.edit', 'input.edit'],
   staff: ['qsc.view', 'qsc.do', 'comms.view', 'comms.sync', 'task.edit', 'input.edit'],
   system: [],
@@ -173,6 +173,7 @@ function renderAll(){
   if (tab === 'why' && LAB) renderWhy();
   if (tab === 'risk' && LAB) renderRisk();
   if (window.DR_RENDER) window.DR_RENDER();   // 가안(테스트 판) 화면만 — 원래 사이트에는 없음
+  if (window.NOTIFY) window.NOTIFY.update();   // 업무 지시 알림 (notify.js)
 }
 
 /* ================= 끌어 놓기 도우미 ================= */
@@ -926,12 +927,17 @@ function renderTasks(){
 }
 $('#tkDept').onchange = renderTasks; $('#tkLateOnly').onchange = renderTasks;
 $('#tkNew').onclick = () => { if (can('task.create')) editTask(null); };
+// 업무 지시 알림: 담당자가 '수신 확인'을 누르면 기록(log)에 남는다 (팀원도 자기 업무의 기록은 저장 가능)
+const TASK_ACK = '수신 확인';
+const taskBoss = () => !!ME && ['admin', 'head', 'ceo'].includes(ME.role);
+const taskAck = t => ((t.log || []).find(l => l[1] === TASK_ACK) || [])[0] || '';
 function editTask(t, preset){
   const isNew = !t;
-  t = t || {id: '', title: '', dept: (preset && preset.dept) || $('#tkDept').value || (ORG.depts[0] || {}).id, who: '', kpi: '', metric: 'none', target: null, stores: [], due: (preset && preset.due) || '', pri: 'm', lane: '지시', note: ''};
+  const wk = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString('sv'); })();   // 기한이 있어야 캘린더에 들어가므로 새 업무는 1주 뒤로 미리 채움
+  t = t || {id: '', title: '', dept: (preset && preset.dept) || $('#tkDept').value || (ORG.depts[0] || {}).id, who: '', kpi: '', metric: 'none', target: null, stores: [], due: (preset && preset.due) || wk, pri: 'm', lane: '지시', note: ''};
   if (isNew && preset) ['title', 'stores', 'note', 'pri'].forEach(x => { if (preset[x]) t[x] = preset[x]; });
   const f = $('#dlgForm');
-  const deptOpts = (can('org.edit') ? ORG.depts : ORG.depts.filter(d => d.id === ME.dept)).map(d => `<option value="${esc(d.id)}"${d.id === t.dept ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  const deptOpts = (can('org.edit') || taskBoss() ? ORG.depts : ORG.depts.filter(d => d.id === ME.dept)).map(d => `<option value="${esc(d.id)}"${d.id === t.dept ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
   f.innerHTML = `<h3>${isNew ? '업무 지시' : '업무 보기·수정'}</h3>
     <label for="tt">업무 제목</label><input id="tt" type="text" value="${esc(t.title)}" required placeholder="예: 11월 대비 매출 하락 매장 원인 보고">
     <div class="grid2" style="gap:10px"><div><label for="td">담당 조직</label><select id="td">${deptOpts}</select></div><div><label for="tw">담당자</label><select id="tw"></select></div></div>
@@ -939,11 +945,12 @@ function editTask(t, preset){
     <div class="grid2" style="gap:10px"><div><label for="tm">완료 기준</label><select id="tm">${Object.entries(METRIC).map(([k, n]) => `<option value="${k}"${k === (t.metric || 'none') ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label for="tg">목표 값 (%)</label><input id="tg" type="number" step="0.1" value="${t.target ?? ''}" placeholder="예: 0 · 28 · 20"></div></div>
     <label for="ts">대상 매장 <span class="hint">(비우면 조직 담당 매장 전체 · Ctrl 누르고 여러 개 선택)</span></label><select id="ts" multiple size="5" style="height:auto"></select>
-    <div class="grid2" style="gap:10px"><div><label for="tdu">기한</label><input id="tdu" type="date" value="${esc(t.due)}"></div>
+    <div class="grid2" style="gap:10px"><div><label for="tdu">기한 <span class="hint">(캘린더에 이 날로 들어감)</span></label><input id="tdu" type="date" value="${esc(t.due)}" required></div>
       <div><label for="tp">중요도</label><select id="tp"><option value="h"${t.pri === 'h' ? ' selected' : ''}>긴급</option><option value="m"${t.pri === 'm' ? ' selected' : ''}>보통</option><option value="l"${t.pri === 'l' ? ' selected' : ''}>낮음</option></select></div></div>
     <label for="tn">지시 내용·보고 메모</label><textarea id="tn" rows="3" style="width:100%">${esc(t.note)}</textarea>
     ${LAB && !isNew ? (() => { const st = taskState(t); return `<div class="desc tk-state s-${st.k}" style="margin-top:8px">상태: <b>${TASK_ST[st.k]}</b>${st.done ? ` · 완료 보고 ${esc(st.done)}` : ''}${t.noPen ? ' · 감점 제외' : (st.k === 'late' || st.k === 'lateDone') && t.due ? ` · ${esc(t.due.slice(0, 7))} 팀 평가 −${TASK_PEN[t.pri] || 2}점` : ''}</div>`; })() : ''}
     ${LAB && can('task.confirm') ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:500"><input type="checkbox" id="tnp"${t.noPen ? ' checked' : ''} style="width:auto;min-height:0"> 기한을 넘겨도 KPI 감점에서 빼기 (본부장 판단)</label>` : ''}
+    ${!isNew ? `<div class="desc tk-from" style="margin-top:8px">${t.from ? `지시: <b>${esc(t.from)}</b>${t.created ? ' · ' + esc(String(t.created).slice(5, 16)) : ''} · ` : ''}${t.who ? `${esc(personName(t.who))} ${taskAck(t) ? `<b class="up">수신 확인 ${esc(taskAck(t).slice(5, 16))}</b>` : '<b class="down">아직 수신 확인 안 함</b>'}` : '담당자 미정'}</div>` : ''}
     ${!isNew && t.log && t.log.length ? `<div class="desc" style="margin-top:8px">기록: ${t.log.slice(-4).map(l => esc(l[0].slice(5, 16) + ' ' + l[1])).join(' · ')}</div>` : ''}
     <div class="btns">${isNew ? '<span></span>' : '<button type="button" class="danger" id="tdel">삭제</button>'}<div><button value="cancel" class="ghost" formnovalidate>취소</button><button value="ok">${isNew ? '지시하기' : '저장'}</button></div></div>`;
   const fill = () => {
@@ -959,20 +966,21 @@ function editTask(t, preset){
   f.onsubmit = e => {
     if (e.submitter && e.submitter.value === 'cancel') return;
     const title = $('#tt').value.trim(); if (!title) { e.preventDefault(); $('#tt').focus(); return; }
+    if (!$('#tdu').value) { e.preventDefault(); $('#tdu').focus(); toast('기한을 정해 주세요 — 기한 날짜로 캘린더에 들어갑니다'); return; }
     const v = {title, dept: $('#td').value, who: $('#tw').value, kpi: $('#tk').value, metric: $('#tm').value, target: $('#tg').value === '' ? null : +$('#tg').value,
       stores: [...$('#ts').selectedOptions].map(o => o.value), due: $('#tdu').value, pri: $('#tp').value, note: $('#tn').value.trim()};
     if ($('#tnp')) v.noPen = $('#tnp').checked;
     mutate(() => {
-      if (isNew) { const n = {id: uid('t'), lane: '지시', created: new Date().toLocaleString('sv'), log: [[new Date().toLocaleString('sv'), '지시']], ...v}; n.base = metricNow(n); ORG.tasks.push(n); }
+      if (isNew) { const n = {id: uid('t'), lane: '지시', created: new Date().toLocaleString('sv'), from: `${ME.name} ${ROLE_NAME[ME.role] || ''}`.trim(), fromId: ME.user_id, log: [[new Date().toLocaleString('sv'), '지시']], ...v}; n.base = metricNow(n); ORG.tasks.push(n); }
       else { const o = ORG.tasks.find(x => x.id === t.id); const rebase = o.metric !== v.metric || String(o.stores) !== String(v.stores); Object.assign(o, v); if (rebase) o.base = metricNow(o); }
     });
-    toast(isNew ? '업무를 지시했습니다' : '저장했습니다');
+    toast(isNew ? (v.who ? `업무를 지시했습니다 — ${personName(v.who)}님 화면에 알림이 뜹니다` : '업무를 지시했습니다 — 담당자를 정하면 그 사람에게 알림이 갑니다') : '저장했습니다');
   };
   // 팀원은 메모·보고만, 팀장은 자기 조직 업무만 고칠 수 있다 (서버도 같은 규칙으로 막음)
-  const full = can('org.edit') || (ME.role === 'lead' && t.dept === ME.dept) || isNew;
+  const full = can('org.edit') || taskBoss() || (ME.role === 'lead' && t.dept === ME.dept) || isNew;
   if (!full) ['#tt', '#td', '#tw', '#tk', '#tm', '#tg', '#ts', '#tdu', '#tp'].forEach(s => { const e = $(s); if (e) e.disabled = true; });
   const del = $('#tdel');
-  if (del && !(can('org.edit') || (ME.role === 'lead' && t.dept === ME.dept))) del.classList.add('hidden');
+  if (del && !(can('org.edit') || (ME.role === 'ceo' && t.fromId === ME.user_id) || (ME.role === 'lead' && t.dept === ME.dept))) del.classList.add('hidden');
   if (del) del.onclick = () => { if (confirm('이 업무를 삭제할까요?')) { dlg.close(); mutate(() => { ORG.tasks = ORG.tasks.filter(x => x.id !== t.id); }); } };
   dlg.showModal(); $('#tt').focus();
 }
@@ -2318,7 +2326,7 @@ function penRow(T){
 }
 
 /* ---- 업무 캘린더 (대시보드 맨 위) ---- */
-const CAL = {ym: null, team: null};
+const CAL = {ym: null, team: null, who: ''};   // who: 담당자 한 명만 보기
 const TEAM_COL = ['#2f5bff', '#e5484d', '#f5a700', '#16a34a', '#a855f7', '#0ea5e9', '#f97316', '#64748b'];
 const teamCol = did => { const i = ORG.depts.findIndex(d => d.id === did); return i < 0 ? '#8a8a86' : TEAM_COL[i % TEAM_COL.length]; };
 function calEnsure(){
@@ -2342,12 +2350,17 @@ function renderCal(dir){
   const depts = ORG.depts.filter(d => d.kind !== '지원' || ORG.tasks.some(t => t.dept === d.id));
   const VS = window.VISITS, vmode = VS ? VS.mode : 'task', vrows = VS && vmode !== 'task' ? (VS.forMonth(CAL.ym) || []).filter(c => !CAL.team || VS.teamOf(c) === CAL.team) : [];
   const vDay = {}; vrows.forEach(c => (vDay[c.date] = vDay[c.date] || []).push(c));
-  const list = ORG.tasks.filter(t => t.due && (!CAL.team || t.dept === CAL.team) && vmode !== 'visit');
+  const teamTasks = ORG.tasks.filter(t => t.due && (!CAL.team || t.dept === CAL.team) && vmode !== 'visit');
+  const whoIds = [...new Set(teamTasks.map(t => t.who).filter(Boolean))].filter(id => ORG.people.some(p => p.id === id));
+  if (CAL.who && !whoIds.includes(CAL.who)) CAL.who = '';
+  const list = teamTasks.filter(t => !CAL.who || t.who === CAL.who);
+  const unread = t => t.who && t.lane === '지시' && !taskAck(t);
   const byDay = {}; list.forEach(t => { if (t.due.slice(0, 7) === CAL.ym) (byDay[t.due] = byDay[t.due] || []).push(t); });
   const PR = {h: 0, m: 1, l: 2};
   $('#calTitle').textContent = `${y}년 ${m}월`;
-  $('#calTeams').innerHTML = (VS ? VS.modeBar() : '') + `<button type="button" class="chip${!CAL.team ? ' on' : ''}" data-t="">전체</button>` + depts.map(d => `<button type="button" class="chip${CAL.team === d.id ? ' on' : ''}" data-t="${esc(d.id)}"><i style="background:${teamCol(d.id)}"></i>${esc(d.name)}</button>`).join('');
-  const chip = t => { const st = taskState(t); return `<button type="button" class="ct s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}" title="${esc(deptName(t.dept))} · ${esc(t.title)} · ${TASK_ST[st.k]}">${st.k === 'late' ? '<b>!</b>' : st.k === 'open' ? '' : '<b>✓</b>'}<span>${esc(t.title)}</span></button>`; };
+  $('#calTeams').innerHTML = (VS ? VS.modeBar() : '') + `<button type="button" class="chip${!CAL.team ? ' on' : ''}" data-t="">전체</button>` + depts.map(d => `<button type="button" class="chip${CAL.team === d.id ? ' on' : ''}" data-t="${esc(d.id)}"><i style="background:${teamCol(d.id)}"></i>${esc(d.name)}</button>`).join('')
+    + (whoIds.length > 1 || CAL.who ? `<span class="cal-who" role="group" aria-label="담당자별 보기"><small>담당자</small><button type="button" class="chip${!CAL.who ? ' on' : ''}" data-w="">모두</button>${whoIds.map(id => [id, personName(id)]).sort((a, b) => a[1].localeCompare(b[1], 'ko')).map(([id, n]) => { const k = teamTasks.filter(t => t.who === id && taskState(t).k !== 'done'), u = k.filter(unread).length; return `<button type="button" class="chip${CAL.who === id ? ' on' : ''}" data-w="${esc(id)}">${esc(n)} <em>${k.length}</em>${u ? `<b class="cw-new" title="수신 확인 안 한 업무 ${u}건">${u}</b>` : ''}</button>`; }).join('')}</span>` : '');
+  const chip = t => { const st = taskState(t), n = personName(t.who), un = unread(t); return `<button type="button" class="ct s-${st.k}${un ? ' unread' : ''}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}" title="${esc(deptName(t.dept))} · ${esc(n || '담당 미정')} · ${esc(t.title)} · ${TASK_ST[st.k]}${un ? ' · 아직 수신 확인 안 함' : ''}">${st.k === 'late' ? '<b>!</b>' : st.k === 'open' ? '' : '<b>✓</b>'}<span>${n && !CAL.who ? `<em class="ct-who">${esc(n)}</em>` : ''}${esc(t.title)}</span></button>`; };
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push('<div class="cd out" aria-hidden="true"></div>');
   for (let dd = 1; dd <= days; dd++) {
@@ -2368,11 +2381,13 @@ function renderCal(dir){
   const pen = (CAL.team ? ORG.depts.filter(d => d.id === CAL.team) : depts).reduce((a, d) => a + taskPenalty(d, CAL.ym).pts, 0);
   const row = t => { const st = taskState(t); return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${esc(t.title)}</b><small>${esc(deptName(t.dept))} · ${esc(personName(t.who) || '담당 미정')}</small></span><em>${esc(t.due.slice(5).replace('-', '/'))}</em></button>`; };
   $('#calSide').innerHTML = `<div class="cal-sum"><div><small>이 달 마감</small><b>${inM.length}</b></div><div><small>기한 내 완료</small><b>${cnt('done')}</b></div><div><small>늦음·지남</small><b class="bad">${cnt('late') + cnt('lateDone')}</b></div><div><small>KPI 감점</small><b class="bad">${pen ? '−' + pen : '0'}</b></div></div>
+    ${(() => { const un = list.filter(t => unread(t) && taskState(t).k !== 'done').sort((a, b) => a.due.localeCompare(b.due)); return taskBoss() || ME.role === 'lead' ? `<h4>수신 확인 대기 <span class="hint">${un.length}건 · 담당자가 아직 안 열어 봄</span></h4><div class="cl-list">${un.slice(0, 6).map(row).join('') || '<p class="hint">모두 확인했습니다</p>'}</div>` : ''; })()}
     <h4>기한 지남 <span class="hint">${late.length}건</span></h4><div class="cl-list">${late.slice(0, 6).map(row).join('') || '<p class="hint">없습니다</p>'}</div>
     <h4>7일 안 마감 <span class="hint">${soon.length}건</span></h4><div class="cl-list">${soon.slice(0, 6).map(row).join('') || '<p class="hint">없습니다</p>'}</div>
     ${VS && vmode !== 'task' ? VS.side(CAL.ym, CAL.team) : ''}
     <p class="hint cal-rule">감점: 긴급 ${TASK_PEN.h}점 · 보통 ${TASK_PEN.m}점 · 낮음 ${TASK_PEN.l}점, 팀당 한 달 최대 ${TASK_PEN_MAX}점. 마감일이 있는 달의 팀 평가에서 빠집니다. 본부장은 업무 창에서 ‘감점에서 빼기’를 켤 수 있습니다.</p>`;
-  card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { CAL.team = b.dataset.t; renderCal(); });
+  card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { CAL.team = b.dataset.t; CAL.who = ''; renderCal(); });
+  card.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { CAL.who = b.dataset.w; renderCal(); });
   card.querySelectorAll('[data-id]').forEach(b => b.onclick = e => { e.stopPropagation(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
   card.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); calDay(b.dataset.more, byDay[b.dataset.more] || []); });
   if (VS) VS.bind(card);
@@ -2626,7 +2641,7 @@ window.APP = {
   get DATA(){ return DATA; }, get ORG(){ return ORG; }, get INPUTS(){ return INPUTS; }, get ME(){ return ME; }, get SBC(){ return SBC; },
   get tab(){ return tab; }, set tab(v){ tab = v; }, get evTeam(){ return evTeam; }, set evTeam(v){ evTeam = v; },
   $, CMX, GR, LANES, TASK_PEN, TASK_ST, aiStore, autoRule, can, delta, deptName, deptOf, editTask, eok, grade, linkOf, median, mutate, openRisk,
-  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md,
+  pct, personName, renderAll, risks, rpc, scoreTeam, setOrgView, storeRows, sum, taskState, teamCol, toast, today, esc, renderCal, md, taskAck, taskBoss, TASK_ACK, LANES, ROLE_NAME,
 };
 // 내 컴퓨터(localhost)에서 가짜 자료로 화면 점검할 때만
 if (window.APP && location.hostname === 'localhost') window.APP._boot = o => { SBC = o.SBC; ORG = normalize(o.ORG); BASE = JSON.stringify(ORG); DATA = o.DATA; INPUTS = {}; computeMe(o.prof); booting = false; applyPerms(); renderAll(); };
