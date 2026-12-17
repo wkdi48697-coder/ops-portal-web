@@ -112,6 +112,7 @@ with (APP) {
     {k: '발주', ex: '이번 주 가맹점 미발주 매장 다시 봐 줘', name: '채움', role: '발주', next: '매주 월 10:30 미발주 점검'},
     {k: '취합', ex: '어제 매출이 빠진 매장 찾아 줘', name: '모아', role: '취합', next: '격주 월 11:00 학습 업데이트'},
     {k: '검수', ex: '지난주 승인 요청 숫자 다시 맞춰 봐 줘', name: '꼼꼼', role: '검수', next: '다른 직원 작업 뒤 수치 검수'},
+    {k: '디자인', ex: '내 ERP 첫 화면을 더 예쁘게 시안 두 개 만들어 줘', name: '결', role: '디자인', next: '맡기면 시안 A·B와 추천안'},
     {k: '정산', ex: '', name: '맞춤', role: '정산', next: '2단계 예정'},
   ];
   const SF = {at: 0, act: [], actErr: '', open: [], lastReq: {}, brief: null, busy: null, reqs: [], reqErr: ''};

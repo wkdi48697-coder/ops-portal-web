@@ -16,8 +16,8 @@
 #aiBrief{min-height:120px}
 /* 대시보드 AI 직원 현황 */
 .ai-staff{margin-bottom:var(--gap)}
-.ai-sc-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:8px}
-@media(max-width:1100px){.ai-sc-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.ai-sc-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:8px}
+@media(max-width:1300px){.ai-sc-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:640px){.ai-sc-row{grid-template-columns:1fr}}
 .ai-sc{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);display:flex;flex-direction:column;gap:4px;min-width:0}
 .ai-sc-h{display:flex;align-items:baseline;gap:6px}
