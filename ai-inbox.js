@@ -29,15 +29,128 @@ with (APP) {
     if (ln) ln.textContent = ST.open.length ? `내 ERP 열기 (승인 ${ST.open.length})` : '내 ERP 열기';
   }
 
+  /* 아침 브리핑: 신문 1면처럼. 본문은 한결이 쓴 글([결론]·[승인 대기]·[제안]·출처)을 나눠 칸에 앉힌다. */
+  const parseBrief = body => {
+    const P = {intro: [], sec: {}, src: ''};
+    let cur = null;
+    String(body || '').replace(/\\n/g, '\n').split(/\r?\n/).forEach(l => {
+      l = l.trim(); if (!l) return;
+      if (/^출처\s*[:：]/.test(l)) { P.src = l.replace(/^출처\s*[:：]\s*/, ''); return; }
+      const m = /^\[([^\]]+)\]\s*(.*)$/.exec(l);
+      if (m) { cur = m[1].trim(); P.sec[cur] = P.sec[cur] || []; if (m[2]) P.sec[cur].push(m[2]); return; }
+      (cur ? P.sec[cur] : P.intro).push(l);
+    });
+    return P;
+  };
+  const noSrc = x => x.replace(/\s*\([^)]*\b(?:portal|ai|store|jarvis)_[a-z_]+[^)]*\)/g, '').replace(/\s*(?:출처|기준 ?표)\s*[:：]?\s*\b(?:portal|ai)_[a-z_]+[^,.]*/g, '');
+  const items = a => (a || []).map(x => noSrc(x.replace(/^(\d+[.)]|[-·•])\s*/, '')));
+  // 결론만 보이고, 누르면 그 아래를 글 대신 숫자·막대·표로 펼친다
+  let CUR_R = null;
+  const bars = (rows, fmt) => { const mx = Math.max(...rows.map(r => Math.abs(r[1]) || 0), 1);
+    return `<div class="np-bars">${rows.map(([k, v, sub]) => `<div class="np-bar"><span class="bk">${H(k)}</span><span class="bt"><i style="width:${Math.max(2, Math.abs(v) / mx * 100)}%"></i></span><span class="bv">${H(fmt(v))}${sub ? `<small>${H(sub)}</small>` : ''}</span></div>`).join('')}</div>`; };
+  const stats = cells => `<div class="np-stats">${cells.map(([k, v, sub, neg]) => `<div><b>${H(k)}</b><strong class="${neg ? 'neg' : ''}">${H(v)}</strong>${sub ? `<small>${H(sub)}</small>` : ''}</div>`).join('')}</div>`;
+  const NUMRX = /^(.*?[^\d\s])\s*((?:[+\-–]?\d[\d,.]*\s*(?:억|만원|원|%|곳|건|개|명|일)?\s*)+)(?:\((.+)\))?$/;
+  function genericDetail(p){   // 콜론 뒤 글을 숫자 칸·목록 표로
+    const parts = p.replace(/[.。]\s*$/, '').split(/[.。]\s+|,\s+|;\s*/).map(x => x.trim()).filter(Boolean);
+    const num = [], names = [];
+    parts.forEach(x => { const m = NUMRX.exec(x); if (m && m[1].length <= 24) num.push([m[1].replace(/[(:：]\s*$/, '').trim(), m[2].trim(), m[3] || '']); else names.push(x); });
+    const list = names.flatMap(x => { const c = x.indexOf(': '); return c > 0 ? [[x.slice(0, c), x.slice(c + 2)]] : [[x, '']]; });
+    return (num.length ? stats(num.slice(0, 6).map(([k, v, sub]) => [k, v, sub, /^[-–]/.test(v)])) : '') +
+      (list.length ? `<table class="np-kpi np-mini"><tbody>${list.map(([a, b]) => `<tr><th>${H(a)}</th>${b ? `<td>${H(b)}</td>` : ''}</tr>`).join('')}</tbody></table>` : '');
+  }
+  function detailHtml(t, p){
+    const R = CUR_R, d = R && R.direct, f = R && R.franchise, x = t + ' ' + p;
+    if (R && d && f && /매출/.test(t) && !/없는|급감/.test(t))
+      return stats([['직영', won(d.mtdSales), '전월 대비 ' + pc(d.growthVsPrevMonth, true), d.growthVsPrevMonth < 0], ['가맹', won(f.mtdSales), '전월 대비 ' + pc(f.growthVsPrevMonth, true), f.growthVsPrevMonth < 0]])
+        + (R.teams && R.teams.length ? `<p class="np-cap">담당 팀별 누적 매출</p>` + bars(R.teams.map(m => [m.team, m.mtdSales, m.stores + '곳']), won) : '')
+        + (R.topStoresLastDay && R.topStoresLastDay.length ? `<p class="np-cap">최근 매출 상위 매장</p>` + bars(R.topStoresLastDay.slice(0, 5).map(m => [m.name, m.sales, m.type]), won) : '');
+    if (R && d && f && /배송/.test(x)) {
+      const names = (/[:：]/.test(p) ? p.split(/[:：]/)[1] : p).split(/[.。]/)[0].split(/,\s*/).map(y => y.trim()).filter(y => y && !/\d/.test(y));
+      return `<p class="np-cap">배송 비율</p>` + bars([['직영', d.deliveryRatio], ['가맹', f.deliveryRatio], ...(R.teams || []).map(m => [m.team, m.deliveryRatio])], v => pc(v))
+        + (names.length ? `<p class="np-cap">배송 기록 없는 매장 ${names.length}곳</p><table class="np-kpi np-mini"><tbody>${names.map(n => `<tr><th>${H(n)}</th><td>12월 배송 0원</td></tr>`).join('')}</tbody></table>` : '');
+    }
+    if (/추이/.test(t) && typeof DATA !== 'undefined' && DATA && DATA.stores) {   // 최근 6개월 직영·가맹 매출
+      const ms = DATA.months || [], tot = (ty, m) => DATA.stores.filter(r => r.type === ty && r.status !== '폐점').reduce((a, r) => a + (((r.sales || {})[m] || [])[0] || 0), 0);
+      const lab = m => +m.slice(5) + '월' + (m === DATA.cur ? ` (1–${DATA.curDay}일)` : '');
+      return ['직영', '가맹'].map(ty => `<p class="np-cap">${ty} 월별 매출</p>` + bars(ms.map(m => [lab(m), tot(ty, m)]), won)).join('');
+    }
+    if (R && R.teams && R.teams.length && /팀/.test(t) && !/배송/.test(t))
+      return stats(R.teams.map(m => [m.team, won(m.mtdSales), m.stores + '곳' + (m.growthVsPrevMonth != null ? ' · 전월 대비 ' + pc(m.growthVsPrevMonth, true) : ''), m.growthVsPrevMonth < 0]))
+        + `<p class="np-cap">팀별 누적 매출</p>` + bars(R.teams.map(m => [m.team, m.mtdSales, m.stores + '곳']), won);
+    if (R && R.tasks && /지시|기한/.test(t)) {
+      const b = R.tasks.byStage || {};
+      return stats([...['지시', '진행', '보고', '확인'].map(k => [k, (b[k] || 0) + '건']), ['기한 지남', (R.tasks.overdue || []).length + '건', '', (R.tasks.overdue || []).length > 0]]);
+    }
+    return genericDetail(p);
+  }
+  const npRow = (k, text, off) => { const i = text.indexOf(': '), t = i > 0 && i < 60 ? text.slice(0, i) : text, p = i > 0 && i < 60 ? text.slice(i + 2) : '';
+    return `<li class="${off ? 'off' : ''}"><span class="k">${H(k)}</span>${p ? `<details><summary><h3>${H(t)}</h3></summary><div class="np-detail">${detailHtml(t, p)}</div></details>` : `<div><h3>${H(t)}</h3></div>`}</li>`; };
+  const headline = t => { const i = t.search(/[.。]\s/); return i > 20 ? t.slice(0, i + 1) : t; };   // 첫 문장만 큰 제목으로
+  // 보고서 숫자 표기: 금액은 억·만원, 비율은 % 소수 1자리
+  const won = v => { if (v == null || isNaN(v)) return '—'; const e = Math.floor(v / 1e8), m = Math.round((v % 1e8) / 1e4); return e && m ? `${e}억 ${m.toLocaleString('ko-KR')}만원` : e ? `${e}억원` : m ? `${m.toLocaleString('ko-KR')}만원` : '0원'; };
+  const pc = (v, sign) => v == null || isNaN(v) ? '—' : (sign && v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  function kpiTable(R){
+    const d = R.direct || {}, f = R.franchise || {}, tot = (d.mtdSales || 0) + (f.mtdSales || 0), mon = +String(R.month || '').slice(5), thru = R.salesThroughDay;
+    const row = (k, x) => `<tr><th>${k}</th><td>${H(x.stores ?? '—')}곳</td><td class="num">${H(won(x.mtdSales))}</td><td class="num${x.growthVsPrevMonth < 0 ? ' neg' : ''}">${H(pc(x.growthVsPrevMonth, true))}</td><td class="num">${H(won(x.dailyAvgPerStore))}</td><td class="num">${H(pc(x.deliveryRatio))}</td></tr>`;
+    return `<p class="np-kick">${mon ? mon + '월 ' : ''}${thru ? '1–' + thru + '일 ' : ''}누적 매출</p>
+      <h1 class="np-h1">${H(won(tot))}</h1>
+      <dl class="np-dek">${[['직영', d], ['가맹', f]].map(([k, x]) => `<div><dt>${k}</dt><dd>${H(won(x.mtdSales))}</dd><dd class="${x.growthVsPrevMonth < 0 ? 'neg' : ''}">전월 대비 ${H(pc(x.growthVsPrevMonth, true))}</dd></div>`).join('')}</dl>
+      <table class="np-kpi"><thead><tr><th>구분</th><th>매장</th><th>매출(VAT 포함)</th><th>전월 대비</th><th>점포당 일평균</th><th>배송 비율</th></tr></thead>
+      <tbody>${row('직영', d)}${row('가맹', f)}</tbody></table>`;
+  }
+  function riskTable(R){
+    const L = (R.riskStores || []).slice(0, 8); if (!L.length) return '';
+    const cnt = {}; (R.riskStores || []).forEach(x => (x.why || []).forEach(w => { const k = /매출 없음/.test(w) ? '매출 없음' : /일평균/.test(w) ? '매출 급감' : /사입/.test(w) ? '사입 의심' : w; cnt[k] = (cnt[k] || 0) + 1; }));
+    return `<section class="np-risk"><h2>주의 매장</h2><details><summary><h3>주의 매장 ${H(R.riskStoreCount ?? L.length)}곳, 상위 ${(R.riskStores || []).length}곳 중 ${H(Object.entries(cnt).map(([k, n]) => k + ' ' + n + '곳').join(', '))}</h3></summary>
+      <table class="np-kpi"><thead><tr><th>매장</th><th>구분</th><th>사유</th><th>담당</th><th>누적 매출</th></tr></thead>
+      <tbody>${L.map(x => `<tr><th>${H(x.name)}</th><td>${H(x.type)}</td><td>${H((x.why || []).join(', '))}</td><td>${H(x.person || '미배정')}</td><td class="num">${H(won(x.mtdSales))}</td></tr>`).join('')}</tbody></table></details></section>`;
+  }
+  const dLabel = ds => { const t = new Date(ds + 'T00:00:00'); return `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 ${'일월화수목금토'[t.getDay()]}요일`; };
   async function showBrief(d){
     ST.brief = d;
     const el = $('#aiBrief'); if (!el) return;
-    document.querySelectorAll('#aiDates .rep-item').forEach(x => x.classList.toggle('on', x.dataset.d === d));
     const {data, error} = await SBC.from('ai_briefs').select('*').eq('date', d).maybeSingle();
     if (ST.brief !== d) return;
-    if (error || !data) { el.innerHTML = `<p class="hint">${H(error ? error.message : '이 날짜 브리핑이 없습니다')}</p>`; return; }
-    $('#aiBriefT').textContent = `${d} 아침 브리핑`;
-    el.innerHTML = md(data.body) + `<p class="hint rep-meta">작성 ${H(new Date(data.created_at).toLocaleString('sv').slice(0, 16))} · 비서실장 한결</p>`;
+    $('#npDate').textContent = dLabel(d);
+    if (error || !data) { $('#npStamp').textContent = ''; el.innerHTML = `<p class="hint np-pad">${H(error ? error.message : '이 날짜 브리핑이 없습니다')}</p>`; return; }
+    $('#npStamp').textContent = `${new Date(data.created_at).toLocaleString('sv', {timeZone: 'Asia/Seoul'}).slice(5, 16).replace('-', '.')} 작성 · 비서실장 한결`;
+    // 머리글의 경위 설명은 싣지 않는다. 수집이 멈춰 '오늘 숫자 아님'일 때만 한 줄 경고로.
+    const R = data.facts && data.facts.report && (data.facts.report.direct || data.facts.report.franchise) ? data.facts.report : null;
+    CUR_R = R;
+    const P = parseBrief(data.body), stale = (P.intro.find(x => /오늘 숫자 아님/.test(x)) || '').slice(0, 80), concl = items(P.sec['결론']), prop = items(P.sec['한결의 제안'] || P.sec['제안']);
+    const day = scDay(d), first = day.find(r => !r.all_day) || day[0];
+    // 이날 하루 (8–20시)
+    const S0 = 8, E0 = 20, pct = h => Math.max(0, Math.min(100, (h - S0) / (E0 - S0) * 100));
+    const hh = s => { const t = new Date(new Date(s).toLocaleString('en-US', {timeZone: 'Asia/Seoul'})); return t.getHours() + t.getMinutes() / 60; };
+    let line = '';
+    for (let h = S0; h <= E0; h += 2) line += `<div class="tick" style="left:${pct(h)}%"><span>${h}</span></div>`;
+    day.filter(r => !r.all_day).forEach(r => { const a = hh(r.starts_at), b = r.ends_at ? hh(r.ends_at) : a + 1;
+      line += `<button type="button" class="ev" data-ceo="${H(r.id)}" style="left:${pct(a)}%;width:${Math.max(6, pct(b) - pct(a))}%" title="${H(kt(r.starts_at))} ${H(r.title)}">${H(r.title)}</button>`; });
+    if (!day.length) line += '<div class="empty">이날 잡힌 일정이 없습니다</div>';
+    const nowH = hh(new Date()); if (kd(new Date()) === d && nowH >= S0 && nowH <= E0) line += `<div class="now" style="left:${pct(nowH)}%"><i>지금</i></div>`;
+    // 다가오는 날 (브리핑 날 다음부터 2주, 5건)
+    const ahead = []; for (let i = 1; i <= 14 && ahead.length < 5; i++) { const ds = kd(new Date(new Date(d + 'T12:00:00+09:00').getTime() + i * 864e5)); scDay(ds).forEach(r => { if (ahead.length < 5 && kd(r.starts_at) === ds) ahead.push([ds, r]); }); }
+    const other = Object.keys(P.sec).filter(k => !['결론', '한결의 제안', '제안', '직원 보고', '오늘 일정'].includes(k));
+    const staffRep = items(P.sec['직원 보고']).map(x => { const m = /^(\S+)\s*·\s*(.+)$/.exec(x); return m ? npRow(m[1], m[2], /이상 없음/.test(m[2])) : npRow('직원', x); });
+    const right = [...prop.map((x, i) => npRow('제안 ' + (i + 1), x)), ...other.flatMap(k => items(P.sec[k]).map(x => npRow(k, x, /없음/.test(x))))];
+    el.innerHTML = `<div class="np-lead">
+        <div class="np-main">${R ? kpiTable(R) : `<h1 class="np-h1">${H(headline(concl[0] || '오늘의 브리핑'))}</h1>`}
+          ${stale ? `<p class="np-warn">${H(stale)}</p>` : ''}</div>
+        <div class="np-side">
+          <section><h2>첫 일정과 승인</h2><div class="np-first">
+            <div><b>첫 일정</b><strong>${first ? (first.all_day ? '하루 종일' : H(kt(first.starts_at))) : '없음'}</strong><small>${first ? H(first.title) + (first.place ? ' · ' + H(first.place) : '') : '이날 잡힌 일정이 없습니다'}</small></div>
+            <div><b>승인 대기</b><strong>${ST.open.length}건</strong><small>${ST.open[0] ? H(ST.open[0].title) + (ST.open.length > 1 ? ` 외 ${ST.open.length - 1}건` : '') : '기다리는 건이 없습니다'}</small></div></div></section>
+          <section><h2>이날 하루</h2><div class="np-day">${line}</div>
+            <ul class="np-evs">${day.map(r => `<li><time>${H(r.all_day ? '종일' : kt(r.starts_at))}</time><div><b>${H(r.title)}</b>${r.place ? `<br><span>${H(r.place)}</span>` : ''}</div></li>`).join('')}</ul></section>
+        </div></div>
+      <div class="np-cols">
+        <section><h2>결론</h2><ul class="np-list">${concl.map((c, i) => npRow(String(i + 1), c)).join('') || npRow('—', '결론이 따로 적혀 있지 않습니다', true)}</ul></section>
+        <section>${staffRep.length ? `<h2>직원 보고</h2><ul class="np-list">${staffRep.join('')}</ul>` : ''}<h2${staffRep.length ? ' class="np-gap"' : ''}>제안과 승인</h2><ul class="np-list">${right.join('') || npRow('—', '오늘 정하실 제안이 없습니다', true)}</ul></section>
+      </div>
+      ${R ? riskTable(R) : ''}
+      <div class="np-ahead"><h2>다가오는 날</h2><div class="np-steps">${ahead.length ? ahead.map(([ds, r]) => `<button type="button" data-ceo="${H(r.id)}"><b>${H(dLabel(ds).replace(/^\d+년 /, ''))}</b><strong>${H(r.title)}</strong><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}</small></button>`).join('') : '<p class="hint">앞으로 2주 잡힌 일정이 없습니다</p>'}</div></div>
+      `;
+    window.CAL_EXTRA.bind(el);
   }
 
   const card = r => {
@@ -70,13 +183,21 @@ with (APP) {
     const sec = $('#tab-ai');
     if (!sec.dataset.built) {
       sec.dataset.built = 1;
-      sec.innerHTML = `<div id="aiStaffSlot"></div>
-      <div class="card ai-sched"><div class="card-h"><h3>내 일정 <span class="hint">앞으로 2주</span></h3><button type="button" class="ghost" id="aiSchedAdd">한결에게 일정 맡기기</button></div><div id="aiSchedList"></div></div>
+      sec.innerHTML = `<div class="card np" id="aiBriefCard">
+        <div class="np-head"><div><span class="np-tab">아침 브리핑</span><p class="np-date" id="npDate">오늘의 브리핑</p></div>
+          <div class="np-stamp"><span id="npStamp"></span><select id="aiDates" class="dr-sel" aria-label="브리핑 날짜"></select></div></div>
+        <div id="aiBrief"></div></div>
+      <div id="aiStaffSlot"></div>
+      <div class="card npcal"><div class="npcal-h"><div><span class="np-tab">내 일정</span><p class="np-date" id="npCalTitle"></p></div>
+        <div class="npcal-nav"><button type="button" class="ghost" id="npPrev" title="지난달">이전</button><button type="button" class="ghost" id="npToday">오늘</button><button type="button" class="ghost" id="npNext" title="다음달">다음</button><button type="button" id="aiSchedAdd">한결에게 일정 맡기기</button></div></div>
+        <div id="aiSchedList"></div></div>
       <div class="ai-grid">
         <div class="card"><div class="card-h"><h3>승인 대기 <span class="hint" id="aiOpenN"></span></h3><button type="button" class="ghost" id="aiReload">새로고침</button></div><div id="aiOpen"></div></div>
-        <div class="card"><div class="card-h"><h3 id="aiBriefT">아침 브리핑</h3><select id="aiDates" class="dr-sel" aria-label="브리핑 날짜"></select></div><article class="report" id="aiBrief"></article></div>
         <div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div>
       </div>`;
+      $('#npPrev').onclick = () => { CALM.m--; if (CALM.m < 0) { CALM.m = 11; CALM.y--; } renderSchedList(); };
+      $('#npNext').onclick = () => { CALM.m++; if (CALM.m > 11) { CALM.m = 0; CALM.y++; } renderSchedList(); };
+      $('#npToday').onclick = () => { const t = new Date(kd(new Date()) + 'T00:00:00'); CALM.y = t.getFullYear(); CALM.m = t.getMonth(); renderSchedList(); };
       $('#aiReload').onclick = async () => { await load(); SF.at = 0; await refreshSched(); renderAll(); toast('새로 불러왔습니다'); };
       $('#aiSchedAdd').onclick = () => openStaff('비서실장');
       $('#aiDates').onchange = e => showBrief(e.target.value);
@@ -108,13 +229,43 @@ with (APP) {
   /* ---------- 대시보드 'AI 직원 현황' 카드 ----------
      ai_activity(작업 기록)의 직원별 마지막 줄 + 승인 대기 + 마지막 브리핑. 1분마다 새로 받는다. */
   const STAFF = [
-    {k: '비서실장', ex: '내일 오후 2시 강동구청점 방문 일정 잡아 줘', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑'},
-    {k: '발주', ex: '이번 주 가맹점 미발주 매장 다시 봐 줘', name: '채움', role: '발주', next: '매주 월 10:30 미발주 점검'},
-    {k: '취합', ex: '어제 매출이 빠진 매장 찾아 줘', name: '모아', role: '취합', next: '격주 월 11:00 학습 업데이트'},
-    {k: '검수', ex: '지난주 승인 요청 숫자 다시 맞춰 봐 줘', name: '꼼꼼', role: '검수', next: '다른 직원 작업 뒤 수치 검수'},
-    {k: '디자인', ex: '내 ERP 첫 화면을 더 예쁘게 시안 두 개 만들어 줘', name: '결', role: '디자인', next: '맡기면 시안 A·B와 추천안'},
+    {k: '비서실장', ex: '내일 오후 2시 강동구청점 방문 일정 잡아 줘', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑', look: 'tie'},
+    {k: '취합', ex: '어제 매출이 빠진 매장 찾아 줘', name: '모아', role: '취합부장', dept: '취합부', next: '매일 아침 수집·연결 점검', look: 'headset',
+      members: [{name: '살핌', role: '수집 점검', look: 'scope'}, {name: '이음', role: '매장 연결', look: 'link'}, {name: '찾음', role: '문서 검색', look: 'book'}, {name: '배움', role: '학습', look: 'cap'}]},
+    {k: '발주', ex: '이번 주 가맹점 미발주 매장 다시 봐 줘', name: '채움', role: '발주부장', dept: '발주부', next: '매일 아침 공백·요청 점검', look: 'helmet',
+      members: [{name: '메움', role: '미발주·사입', look: 'box'}, {name: '맞춤', role: '발주서·정산', look: 'pencil'}, {name: '돌봄', role: '매장 요청', look: 'wrench'}]},
+    {k: '검수', ex: '지난주 승인 요청 숫자 다시 맞춰 봐 줘', name: '꼼꼼', role: '검수부장', dept: '검수부', next: '매일 아침 숫자·표기 검수', look: 'glasses',
+      members: [{name: '셈', role: '숫자 재계산', look: 'calc'}, {name: '다듬', role: '보고 표기', look: 'pen'}]},
+    {k: '디자인', ex: '내 ERP 첫 화면을 더 예쁘게 시안 두 개 만들어 줘', name: '결', role: '디자인부장', dept: '디자인부', next: '맡기면 시안 두 개와 추천안', look: 'beret',
+      members: [{name: '이름', role: '화면 시안', look: 'palette'}, {name: '빈틈', role: '화면 검수', look: 'eye'}]},
     {k: '정산', ex: '', name: '맞춤', role: '정산', next: '2단계 예정'},
   ];
+  const TONE = {'비서실장': '#e3120b', '취합': '#2e6f8e', '발주': '#c27a12', '검수': '#5b4a9e', '디자인': '#2f7d5b'};
+  // 캐릭터: 둥근 네모 얼굴 + 직원마다 다른 소품. 일하는 중이면 눈이 화면을 보고 몸이 살짝 흔들린다.
+  function face(look, tone, size){
+    const acc = {
+      tie: `<path d="M30 52l4 6 4-6-4-3z" fill="${tone}"/>`,
+      headset: `<path d="M14 30a20 20 0 0 1 40 0" stroke="#1d1d1d" stroke-width="3" fill="none"/><rect x="10" y="28" width="7" height="12" rx="2" fill="#1d1d1d"/><path d="M17 40q4 8 12 7" stroke="#1d1d1d" stroke-width="2" fill="none"/>`,
+      helmet: `<path d="M13 25q21-18 42 0v3H13z" fill="${tone}"/><rect x="31" y="11" width="6" height="7" fill="#fff" opacity=".7"/>`,
+      glasses: `<rect x="19" y="29" width="12" height="9" rx="2" stroke="#1d1d1d" stroke-width="2.2" fill="none"/><rect x="37" y="29" width="12" height="9" rx="2" stroke="#1d1d1d" stroke-width="2.2" fill="none"/><path d="M31 33h6" stroke="#1d1d1d" stroke-width="2"/>`,
+      scope: `<circle cx="51" cy="47" r="6" stroke="#1d1d1d" stroke-width="2.4" fill="#fff" opacity=".9"/><path d="M55 51l5 5" stroke="#1d1d1d" stroke-width="3"/>`,
+      link: `<rect x="44" y="45" width="10" height="6" rx="3" stroke="#1d1d1d" stroke-width="2" fill="none"/><rect x="50" y="49" width="10" height="6" rx="3" stroke="#1d1d1d" stroke-width="2" fill="none"/>`,
+      book: `<rect x="44" y="44" width="15" height="11" fill="#fff" stroke="#1d1d1d" stroke-width="2"/><path d="M51.5 44v11" stroke="#1d1d1d" stroke-width="1.5"/>`,
+      cap: `<path d="M16 22l18-8 18 8-18 7z" fill="#1d1d1d"/><path d="M48 24v8" stroke="#1d1d1d" stroke-width="2"/>`,
+      box: `<rect x="45" y="44" width="14" height="12" fill="#e8c28a" stroke="#1d1d1d" stroke-width="2"/><path d="M45 49h14" stroke="#1d1d1d" stroke-width="1.5"/>`,
+      pencil: `<path d="M46 58l12-12 3 3-12 12h-3z" fill="#f3c24f" stroke="#1d1d1d" stroke-width="1.8"/>`,
+      wrench: `<path d="M47 57l9-9m0 0a4 4 0 1 0 4-4l-2 3-2-1-1-2 3-2a4 4 0 0 0-2 6" stroke="#1d1d1d" stroke-width="2.4" fill="none"/>`,
+      calc: `<rect x="45" y="42" width="13" height="16" rx="2" fill="#fff" stroke="#1d1d1d" stroke-width="2"/><path d="M48 46h7M48 50h2M53 50h2M48 54h2M53 54h2" stroke="#1d1d1d" stroke-width="1.6"/>`,
+      beret: `<path d="M14 24q20-16 40 0q-20 5-40 0z" fill="#1d1d1d"/><path d="M34 12v-3" stroke="#1d1d1d" stroke-width="3" stroke-linecap="round"/>`,
+      palette: `<path d="M45 50q0-9 8-9t9 7q0 4-4 4h-3q-2 0-2 2t-2 3q-6 0-6-7z" fill="#fff" stroke="#1d1d1d" stroke-width="1.8"/><circle cx="50" cy="47" r="1.6" fill="#e3120b"/><circle cx="55" cy="45" r="1.6" fill="#2e6f8e"/><circle cx="59" cy="49" r="1.6" fill="#c27a12"/>`,
+      eye: `<path d="M44 50q8-8 16 0q-8 8-16 0z" fill="#fff" stroke="#1d1d1d" stroke-width="1.8"/><circle cx="52" cy="50" r="2.6" fill="${tone}"/>`,
+      pen: `<path d="M46 59l3-9 9-9 3 3-9 9z" fill="${tone}" stroke="#1d1d1d" stroke-width="1.6"/>`,
+    }[look] || '';
+    return `<svg class="ch" viewBox="0 0 68 68" width="${size}" height="${size}" aria-hidden="true">
+      <g class="ch-body"><rect x="12" y="14" width="44" height="44" rx="14" fill="${tone}"/><rect x="16" y="19" width="36" height="30" rx="10" fill="#fff"/>
+      <g class="ch-eyes"><rect x="24" y="30" width="5" height="7" rx="2.5" fill="#1d1d1d"/><rect x="39" y="30" width="5" height="7" rx="2.5" fill="#1d1d1d"/></g>
+      <path class="ch-mouth" d="M29 42q5 4 10 0" stroke="#1d1d1d" stroke-width="2.2" fill="none" stroke-linecap="round"/>${acc}</g></svg>`;
+  }
   const SF = {at: 0, act: [], actErr: '', open: [], lastReq: {}, brief: null, busy: null, reqs: [], reqErr: ''};
   const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
   async function loadStaff(force){
@@ -135,20 +286,29 @@ with (APP) {
     })().finally(() => { SF.busy = null; });
     return SF.busy;
   }
+  // 같은 run_id에 끝 줄이 있으면 끝난 것으로 본다(시작·끝이 같은 시각에 들어와도 '진행 중'으로 남지 않게)
+  const rowState = (rows) => {
+    const last = rows[0]; if (!last) return null;
+    const fin = last.run_id && rows.find(x => x.run_id === last.run_id && x.phase !== '시작');
+    const top = fin || last;
+    if (top.phase === '시작') {
+      const old = Date.now() - new Date(top.created_at) > 2 * 36e5;
+      return {cls: old ? 'warn' : 'run', state: old ? '응답 없음' : '일하는 중', task: top.task, when: top.created_at, sum: top.summary || '', out: {}, prev: rows.find(x => x.phase !== '시작' && x.run_id !== top.run_id)};
+    }
+    return {cls: top.phase === '실패' ? 'bad' : 'idle', state: top.phase === '실패' ? '막힘' : '대기', task: top.task, when: top.created_at, sum: top.summary || '', out: top.output || {}};
+  };
   function staffState(st){
-    const rows = SF.act.filter(x => x.staff === st.k), last = rows[0];
-    const done = rows.find(x => x.phase !== '시작');
-    if (!last) {   // 작업 기록이 아직 없을 때: 브리핑·승인 요청으로 마지막 결과만
-      if (st.k === '비서실장' && SF.brief) return {cls: 'idle', state: '쉬는 중', task: '아침 브리핑', when: SF.brief.created_at, sum: `${SF.brief.date} 브리핑을 저장했습니다.`, out: {brief: SF.brief.date}};
-      const q = SF.lastReq[st.k];
-      if (q) return {cls: 'idle', state: '쉬는 중', task: '승인 요청', when: q.created_at, sum: q.title, out: {}};
-      return {cls: st.k === '정산' ? 'off' : 'none', state: st.k === '정산' ? '준비 중' : '기록 없음', task: '', when: null, sum: '', out: {}};
-    }
-    if (last.phase === '시작') {
-      const old = Date.now() - new Date(last.created_at) > 2 * 36e5;
-      return {cls: old ? 'warn' : 'run', state: old ? '응답 없음' : '진행 중', task: last.task, when: last.created_at, sum: last.summary || '', out: {}, prev: done};
-    }
-    return {cls: last.phase === '실패' ? 'bad' : 'idle', state: last.phase === '실패' ? '실패' : '쉬는 중', task: last.task, when: last.created_at, sum: last.summary || '', out: last.output || {}};
+    const r = rowState(SF.act.filter(x => x.staff === st.k && !(st.members || []).some(m => String(x.task || '').startsWith(m.name + ' ·'))));
+    if (r) return r;
+    if (st.k === '비서실장' && SF.brief) return {cls: 'idle', state: '대기', task: '아침 브리핑', when: SF.brief.created_at, sum: `${SF.brief.date} 브리핑을 저장했습니다.`, out: {brief: SF.brief.date}};
+    const q = SF.lastReq[st.k];
+    if (q) return {cls: 'idle', state: '대기', task: '승인 요청', when: q.created_at, sum: q.title, out: {}};
+    return {cls: st.k === '정산' ? 'off' : 'none', state: st.k === '정산' ? '준비 중' : '기록 없음', task: '', when: null, sum: '', out: {}};
+  }
+  const memberOf = (x, name) => String(x.task || '').startsWith(name + ' ·') || [].concat((x.output || {}).member || []).includes(name);
+  function memberState(st, m){
+    const rows = SF.act.filter(x => x.staff === st.k && memberOf(x, m.name));
+    return rowState(rows) || {cls: 'none', state: '기록 없음', task: '', when: null, sum: '', out: {}};
   }
   const outHtml = (o, st) => {
     const bits = [];
@@ -160,24 +320,45 @@ with (APP) {
     if (wait) bits.push(`<button type="button" class="ai-go ai-wait" data-go="ai">승인 대기 ${wait}건</button>`);
     return bits.join('');
   };
+  const stLine = S => `<span class="og-st s-${S.cls}">${S.cls === 'run' ? '<i class="og-dots"></i>' : '<i class="og-bar"></i>'}${H(S.state)}</span>`;
   async function renderStaff(){
     const slot = $('#aiStaffSlot'); if (!slot || !ME || !ME.perms.has('ai.ceo')) return;
     let box = $('#aiStaff');
-    if (!box) { slot.innerHTML = '<div class="card ai-staff" id="aiStaff" aria-live="polite"></div>'; box = $('#aiStaff'); }
+    if (!box) { slot.innerHTML = '<div class="card og" id="aiStaff" aria-live="polite"></div>'; box = $('#aiStaff'); }
     await loadStaff();
-    const cards = STAFF.map(st => {
-      const S = staffState(st);
-      const rq = SF.reqs.filter(x => x.staff === st.k && ['대기', '진행 중'].includes(x.status)).length;
-      return `<div class="ai-sc s-${S.cls}" role="button" tabindex="0" data-staff="${H(st.k)}" aria-label="${H(st.name)} 자세히 보기·업무 맡기기">
-        <div class="ai-sc-h"><b>${H(st.name)}</b><small>${H(st.role)}</small><span class="ai-sc-st">${H(S.state)}</span></div>
-        <div class="ai-sc-t">${S.task ? H(S.task) : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}${S.when ? ` <small>${H(ago(S.when))}</small>` : ''}</div>
-        ${S.sum ? `<p class="ai-sc-s">${H(S.sum)}</p>` : ''}
-        ${S.prev ? `<p class="ai-sc-s hint">직전: ${H(S.prev.task)} ${H(S.prev.phase)} · ${H(ago(S.prev.created_at))}</p>` : ''}
-        <div class="ai-sc-o">${outHtml(S.out, st)}</div>
-        <small class="ai-sc-n">${H(st.next)}${rq ? ` · 맡긴 일 ${rq}건` : ''}</small>
-      </div>`;
-    }).join('');
-    box.innerHTML = `<div class="card-h"><h3>AI 직원 현황</h3><span class="hint">${SF.actErr ? '작업 기록표 연결 전: 브리핑·승인 요청 기록만 보여 줍니다' : SF.at ? '갱신 ' + new Date(SF.at).toTimeString().slice(0, 5) : ''}</span></div><div class="ai-sc-row">${cards}</div>`;
+    const first = !box.dataset.shown; box.dataset.shown = 1;
+    const chief = STAFF[0], CS = staffState(chief), depts = STAFF.filter(x => x.members);
+    const wait = k => SF.open.filter(x => x.staff === k).length;
+    const reqN = k => SF.reqs.filter(x => x.staff === k && ['대기', '진행 중'].includes(x.status)).length;
+    const work = depts.reduce((n, d) => n + d.members.filter(m => memberState(d, m).cls === 'run').length + (staffState(d).cls === 'run' ? 1 : 0), CS.cls === 'run' ? 1 : 0);
+    const people = 1 + depts.reduce((n, d) => n + 1 + d.members.length, 0);
+    const deptHtml = (d, i) => {
+      const S = staffState(d), tone = TONE[d.k], w = wait(d.k), rq = reqN(d.k);
+      return `<section class="og-dept${first ? ' og-in' : ''}" style="--tone:${tone};--d:${i * 90 + 120}ms">
+        <header class="og-dh"><span>${H(d.dept)}</span><small>${d.members.length + 1}명</small></header>
+        <div class="og-head s-${S.cls}" role="button" tabindex="0" data-staff="${H(d.k)}" aria-label="${H(d.name)} 자세히 보기·업무 맡기기">
+          ${face(d.look, tone, 64)}
+          <div class="og-who"><b>${H(d.name)}</b><small>${H(d.role)}</small>${stLine(S)}</div>
+          <p class="og-task">${S.task ? H(S.task) : '<span class="hint">아직 기록 없음</span>'}${S.when ? ` <small>${H(ago(S.when))}</small>` : ''}</p>
+          ${S.sum ? `<p class="og-sum">${H(S.sum)}</p>` : ''}
+          ${w || rq ? `<p class="og-flags">${w ? `<button type="button" class="og-flag" data-go="ai">승인 대기 ${w}건</button>` : ''}${rq ? `<span class="og-flag">맡긴 일 ${rq}건</span>` : ''}</p>` : ''}
+        </div>
+        <ul class="og-team">${d.members.map(m => { const M = memberState(d, m);
+          return `<li class="og-mem s-${M.cls}" role="button" tabindex="0" data-staff="${H(d.k)}" title="${H(M.sum || m.role)}">${face(m.look, tone, 40)}<div><b>${H(m.name)}</b><small>${H(m.role)}</small>${stLine(M)}${M.task ? `<em>${H(M.task.replace(m.name + ' · ', ''))} · ${H(ago(M.when))}</em>` : ''}</div></li>`; }).join('')}</ul>
+        <footer class="og-next">${H(d.next)}</footer>
+      </section>`;
+    };
+    box.innerHTML = `<div class="og-top"><div><span class="np-tab">AI 직원</span><p class="np-date">세 부서, ${people}명이 일합니다</p></div>
+        <div class="og-kpi"><div><b>지금 일하는 중</b><strong>${work}명</strong></div><div><b>승인 대기</b><strong>${SF.open.length}건</strong></div><div><b>맡긴 일</b><strong>${SF.reqs.filter(x => ['대기', '진행 중'].includes(x.status)).length}건</strong></div><small>${SF.actErr ? '작업 기록표 연결 전' : SF.at ? '갱신 ' + new Date(SF.at).toTimeString().slice(0, 5) : ''}</small></div></div>
+      <div class="og-chief${first ? ' og-in' : ''} s-${CS.cls}" role="button" tabindex="0" data-staff="비서실장" style="--tone:${TONE['비서실장']}" aria-label="한결 자세히 보기·업무 맡기기">
+        ${face(chief.look, TONE['비서실장'], 72)}
+        <div class="og-who"><b>한결</b><small>비서실장 · 대표님께 보고</small>${stLine(CS)}</div>
+        <p class="og-task">${CS.task ? H(CS.task) : ''}${CS.when ? ` <small>${H(ago(CS.when))}</small>` : ''}</p>
+        ${CS.out && CS.out.brief ? `<p class="og-flags"><button type="button" class="og-flag" data-go="ai">${H(String(CS.out.brief).slice(5).replace('-', '.'))} 브리핑 보기</button></p>` : ''}
+      </div>
+      <div class="og-wire" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="og-depts">${depts.map(deptHtml).join('')}</div>
+      <p class="og-foot">정산부는 2단계에 생깁니다. 직원 카드를 누르면 지금 하는 일을 보고 일을 맡길 수 있습니다.</p>`;
     box.querySelectorAll('[data-go]').forEach(b => b.onclick = e => { e.stopPropagation(); DR.go(b.dataset.go); });
     box.querySelectorAll('[data-staff]').forEach(c => { c.onclick = () => openStaff(c.dataset.staff); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStaff(c.dataset.staff); } }; });
   }
@@ -261,13 +442,22 @@ with (APP) {
     const {data, error} = await SBC.from('ai_schedule').select('*').gte('starts_at', from).lte('starts_at', to).order('starts_at', {ascending: true});
     SC.err = error ? error.message : ''; SC.rows = data || []; SC.at = Date.now();
   }
+  // 내 일정: 달력(한 달). 칸을 누르면 그날 일정, 일정을 누르면 자세히.
+  const CALM = (() => { const t = new Date(kd(new Date()) + 'T00:00:00'); return {y: t.getFullYear(), m: t.getMonth()}; })();
   function renderSchedList(){
     const el = $('#aiSchedList'); if (!el) return;
-    if (SC.err) { el.innerHTML = `<p class="hint">일정표를 불러오지 못했습니다: ${H(SC.err)}</p>`; return; }
-    const td = kd(new Date()), end = kd(new Date(Date.now() + 14 * 864e5)), days = [];
-    for (let i = 0; i <= 14; i++) { const ds = kd(new Date(Date.now() + i * 864e5)); const L = scDay(ds); if (L.length) days.push([ds, L]); }
-    el.innerHTML = days.length ? `<div class="ai-sl">${days.map(([ds, L]) => { const d0 = new Date(ds + 'T00:00:00'); return `<div class="ai-sl-d${ds === td ? ' today' : ''}"><div class="ai-sl-k"><b>${+ds.slice(5, 7)}.${+ds.slice(8)}</b><small>${ds === td ? '오늘' : '일월화수목금토'[d0.getDay()] + '요일'}</small></div><div class="cl-list">${L.map(r => `<button type="button" class="cl ceo-cl" data-ceo="${H(r.id)}"><i aria-hidden="true"></i><span><b>${H(r.title)}</b><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}${r.status === '완료' ? ' · 끝남' : ''}</small></span></button>`).join('')}</div></div>`; }).join('')}</div>`
-      : `<p class="hint">${H(td)}부터 ${H(end)}까지 잡힌 일정이 없습니다. '한결에게 일정 맡기기'로 넣거나 erp-ai 세션에서 한결에게 말씀하세요.</p>`;
+    if (SC.err) { el.innerHTML = `<p class="hint np-pad">일정표를 불러오지 못했습니다: ${H(SC.err)}</p>`; return; }
+    const t = $('#npCalTitle'); if (t) t.textContent = `${CALM.y}년 ${CALM.m + 1}월`;
+    const td = kd(new Date()), f = new Date(CALM.y, CALM.m, 1), start = new Date(CALM.y, CALM.m, 1 - f.getDay());
+    const pad = n => String(n).padStart(2, '0'), ymd = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const x = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), ds = ymd(x), L = scDay(ds);
+      if (i === 35 && x.getMonth() !== CALM.m) break;
+      cells += `<div class="npc-d${x.getMonth() !== CALM.m ? ' out' : ''}${ds === td ? ' today' : ''}${x.getDay() === 0 ? ' sun' : x.getDay() === 6 ? ' sat' : ''}">
+        <span class="npc-n">${x.getDate()}</span>${L.slice(0, 3).map(r => `<button type="button" class="npc-e${r.status === '완료' ? ' done' : ''}" data-ceo="${H(r.id)}" title="${H(scTime(r))} · ${H(r.title)}${r.place ? ' · ' + H(r.place) : ''}">${r.all_day ? '' : `<em>${H(kt(r.starts_at))}</em>`}${H(r.title)}</button>`).join('')}${L.length > 3 ? `<span class="npc-more">외 ${L.length - 3}건</span>` : ''}</div>`;
+    }
+    el.innerHTML = `<div class="npc"><div class="npc-w">${'일월화수목금토'.split('').map(w => `<span>${w}</span>`).join('')}</div><div class="npc-g">${cells}</div></div>`;
     window.CAL_EXTRA.bind(el);
   }
   function openSched(id){
@@ -316,7 +506,7 @@ with (APP) {
     if (!ERP) { if (ceo) erpLink(); return; }
     // 내 ERP 전용 앱: 다른 화면으로 가지 않게 늘 내 ERP에 둔다
     if (ceo) { addEventListener('hashchange', erpOnly); erpOnly(); return; }
-    document.querySelector('main').innerHTML = `<div class="card erp-deny"><h3>대표이사 계정만 쓸 수 있습니다</h3><p class="hint">내 ERP는 대표이사 전용입니다. 다른 계정은 운영 포털을 쓰세요.</p><p><a href="./">운영 포털로 가기</a></p></div>`;
+    document.querySelector('main').innerHTML = `<div class="card erp-deny"><h3>대표이사 계정만 쓸 수 있습니다</h3><p class="hint">내 ERP는 대표이사 전용입니다. 다른 계정은 운영 포털을 쓰세요.</p><p><a href="https://wkdi48697-coder.github.io/ops-portal-web/">운영 포털로 가기</a></p></div>`;
   }, 500);
   if (ERP) {
     const t = document.getElementById('appleTitle'); if (t) t.content = '내 ERP';
