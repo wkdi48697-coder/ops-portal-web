@@ -455,3 +455,22 @@ html[data-theme="dark"] .nt{--ink:#f2f2f2;--sub:#9a9a9a;--line:#2a2a2a;--soft:#1
 .nt-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .nt .nt-pri{background:var(--ink);color:var(--inv);border:1px solid var(--ink)}.nt .nt-gh{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 html[data-app="erp"] .npcal-nav button,html[data-app="erp"] .ap-meta button,html[data-app="erp"] .og-flag,html[data-app="erp"] .ap-memo-t{min-height:40px}
+
+/* ===== 내 ERP 앱 전체 흑백 (대표이사 지시 2026-12-17) =====
+   색 변수를 검정·흰색·회색으로 바꾸고, 파일에 직접 적힌 색(브리핑 빨강, 부서 색 띠, 캐릭터 소품)은 회색조 필터로 함께 없앤다.
+   오름·내림·경고는 색 대신 굵기와 테두리로 구분한다. */
+html[data-app="erp"][data-theme="light"]{
+  --bg:#efefef;--card:#fbfbfb;--line:#e2e2e2;--grid:#e8e8e8;--ink:#0d0d0d;--ink2:#555;--ink3:#8a8a8a;--track:#e4e4e4;
+  --c1:#111;--c1s:#e6e6e6;--c2:#a3a3a3;--c2s:#ededed;--c3:#666;
+  --good:#111;--goodbg:#ececec;--warn:#333;--warnbg:#ededed;--crit:#000;--critbg:#e6e6e6;
+  --gS:#111;--gA:#111;--gB:#7a7a7a;--gC:#4a4a4a;--gD:#000;
+  --tone-dark:#111;--tone-dark-ink:#f5f5f5;--tone-dark-ink2:#a8a8a8;--tone-gray:#e4e4e4;--rail:#0d0d0d;--rail-ink:#b5b5b5}
+html[data-app="erp"][data-theme="dark"]{
+  --bg:#090909;--card:#141414;--line:#262626;--grid:#1f1f1f;--ink:#f3f3f3;--ink2:#a5a5a5;--ink3:#727272;--track:#262626;
+  --c1:#f3f3f3;--c1s:#262626;--c2:#6b6b6b;--c2s:#1d1d1d;--c3:#a5a5a5;
+  --good:#f3f3f3;--goodbg:#222;--warn:#d0d0d0;--warnbg:#222;--crit:#fff;--critbg:#2a2a2a;
+  --gS:#f3f3f3;--gA:#f3f3f3;--gB:#999;--gC:#bdbdbd;--gD:#fff;
+  --tone-dark:#f3f3f3;--tone-dark-ink:#111;--tone-dark-ink2:#555;--tone-gray:#1e1e1e;--rail:#181818;--rail-ink:#9a9a9a}
+html[data-app="erp"]{filter:grayscale(1)}
+html[data-app="erp"] .ai-st.st-no,html[data-app="erp"] .p-bad,html[data-app="erp"] .ap-check.bad,html[data-app="erp"] .neg{font-weight:800;text-decoration:underline;text-underline-offset:3px}
+html[data-app="erp"] .ap-band{background:var(--ink)!important}
