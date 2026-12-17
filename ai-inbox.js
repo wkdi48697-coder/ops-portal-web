@@ -178,14 +178,14 @@ with (APP) {
   }
 
   /* ---------- 직원 상세 창: 지금 하는 일 · 최근 작업 · 맡긴 일 · 업무 맡기기 ----------
-     맡기기·취소는 portal_ai_request / portal_ai_request_cancel (대표이사만). 한결이 평일 9–18시 매시 정각에 확인한다.
-     한결(비서실장)에게 맡긴 일은 맡기는 순간 서버 함수 hangyeol-instant 를 불러 일정 일이면 바로 처리한다. */
+     맡기기·취소는 portal_ai_request / portal_ai_request_cancel (대표이사만). 한결이 평일 9–18시 1분마다 확인한다(예약 작업).
+     한결(비서실장)에게 맡긴 일은 서버 함수 hangyeol-instant 도 부른다. 키가 없으면 '대기'로 남아 예약 작업이 처리한다. */
   const REQ_CLS = {'대기': 'wait', '진행 중': 'run', '완료': 'ok', '실패': 'bad', '취소': 'off'};
   const BUSY = new Set();   // 한결 즉시 처리 함수를 기다리는 업무 id (그동안 취소 단추를 숨긴다)
   const nextCheck = () => {
     const d = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Seoul'})), h = d.getHours(), wd = d.getDay();
-    if (wd >= 1 && wd <= 5 && h < 18) return h < 9 ? '오늘 09시' : `${h + 1}시`;
-    return wd === 5 || wd === 6 || wd === 0 ? '월요일 09시' : '내일 09시';
+    if (wd >= 1 && wd <= 5 && h < 19) return h < 9 ? '오늘 09시에' : '1분 안에';
+    return wd === 5 || wd === 6 || wd === 0 ? '월요일 09시에' : '내일 09시에';
   };
   function openStaff(k){
     const st = STAFF.find(x => x.k === k); if (!st) return;
@@ -198,7 +198,7 @@ with (APP) {
       <section><h4>지금</h4><p>${S.task ? `<b>${H(S.task)}</b>${S.when ? ` <small class="hint">${H(ago(S.when))}</small>` : ''}` : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}</p>${S.sum ? `<p class="hint">${H(S.sum)}</p>` : ''}
         <div class="ai-sc-o">${outHtml(S.out, st)}</div><p class="hint">${H(st.next)}</p></section>
       <section><h4>업무 맡기기</h4>${can ? `<textarea id="sdBody" rows="3" maxlength="2000" placeholder="예: ${H(st.ex)}"></textarea>
-        <p class="hint">${k === '비서실장' ? `일정 일(만남·방문·회의 등)은 맡기면 한결이 바로 일정표에 넣습니다. 그 밖의 일은 ${H(nextCheck())}에 확인합니다(평일 9–18시 매시).` : `${H(nextCheck())}에 한결이 확인해 ${H(st.name)}에게 맡깁니다(평일 9–18시 매시).`} 발주 전송·상신처럼 승인이 필요한 일은 승인 요청으로 돌아옵니다.</p>
+        <p class="hint">${k === '비서실장' ? `${H(nextCheck())} 한결이 확인해 처리합니다(평일 9–18시, 1분마다 확인).` : `${H(nextCheck())} 한결이 확인해 ${H(st.name)}에게 맡깁니다(평일 9–18시, 1분마다 확인).`} 발주 전송·상신처럼 승인이 필요한 일은 승인 요청으로 돌아옵니다.</p>
         <div class="ai-act"><span></span><button type="button" id="sdSend">맡기기</button></div>`
         : `<p class="hint">${k === '정산' ? '정산 직원은 2단계에 생깁니다.' : '업무함이 아직 연결되지 않았습니다.'}</p>`}</section>
       <section><h4>맡긴 일 <span class="hint">${reqs.length}건</span></h4>${reqs.length ? `<div class="ai-sd-list">${reqs.map(r => `<div class="ai-sd-req r-${REQ_CLS[r.status] || 'off'}"><div><span class="ai-sd-tag">${BUSY.has(r.id) && r.status === '대기' ? '한결이 처리 중' : H(r.status)}</span> <small class="hint">${H(ago(r.created_at))}</small>${r.status === '대기' && !BUSY.has(r.id) ? ` <button type="button" class="ghost ai-sd-cancel" data-cancel="${H(r.id)}">취소</button>` : ''}</div><p>${H(r.body)}</p>${r.result ? `<p class="ai-sd-res">${H(r.result)}</p>` : ''}</div>`).join('')}</div>` : '<p class="hint">맡긴 일이 없습니다</p>'}</section>
@@ -216,8 +216,8 @@ with (APP) {
       catch (e) { toast('맡기지 못했습니다: ' + (e.message || e)); send.disabled = false; return; }
       // 창을 닫았거나 다른 직원 창으로 바꿨으면 다시 열지 않는다
       const refresh = async () => { SF.at = 0; await loadStaff(true); if ($('#dlg').open && fm.dataset.staff === k) openStaff(k); renderStaff().catch(() => {}); };
-      if (k !== '비서실장' || !id) { toast(`${st.name}에게 맡겼습니다. ${nextCheck()}에 시작합니다.`); await refresh(); return; }
-      // 한결: 즉시 처리 함수(hangyeol-instant). 일정 외 일이거나 키가 없으면 '대기'로 남아 정각 예약 작업이 처리한다.
+      if (k !== '비서실장' || !id) { toast(`${st.name}에게 맡겼습니다. ${nextCheck()} 시작합니다.`); await refresh(); return; }
+      // 한결: 즉시 처리 함수(hangyeol-instant). 키가 없거나 바로 할 수 없는 일이면 '대기'로 남아 1분마다 도는 예약 작업이 처리한다.
       BUSY.add(id); toast('한결이 처리 중입니다'); await refresh();
       let r;
       try { r = await callFn('hangyeol-instant', {id}); } catch (e) { r = {handled: false}; }
@@ -228,7 +228,7 @@ with (APP) {
       const res = (r && r.result) || (SF.reqs.find(x => x.id === id) || {}).result || '';
       if (now === '완료') toast(res || '한결이 처리했습니다');
       else if (now === '실패') toast('한결이 처리하지 못했습니다' + (res ? ': ' + res : ''));
-      else if (now === '대기') toast(`한결에게 맡겼습니다. ${nextCheck()} 정각에 처리합니다.`);
+      else if (now === '대기') toast(`한결에게 맡겼습니다. ${nextCheck()} 처리합니다.`);
       else toast('한결이 처리 중입니다. 결과는 맡긴 일 목록에 나옵니다.');
       if (now === '완료') refreshSched();
     };
