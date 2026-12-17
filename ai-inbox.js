@@ -1,4 +1,4 @@
-/* AI 보고·승인 — AI 직원(비서실장 한결 등)의 아침 브리핑과 승인 요청을 대표이사가 보고 승인·반려하는 화면.
+/* 내 ERP — 대표이사 전용 화면. AI 직원 현황(상세·업무 맡기기), 내 일정, 승인 대기, 아침 브리핑을 한곳에 모은다.
    대표이사 계정에만 보임: 슈퍼베이스 함수 ai_is_ceo() 가 참일 때만 메뉴를 켠다.
    실제로 막는 것은 슈퍼베이스(RLS·portal_ai_decide 함수)이고, 화면은 같은 규칙으로 메뉴를 숨길 뿐이다. */
 with (APP) {
@@ -24,7 +24,7 @@ with (APP) {
     ST.briefs = b.data || []; ST.open = o.data || []; ST.done = d.data || [];
     if (!ST.brief && ST.briefs[0]) ST.brief = ST.briefs[0].date;
     const lab = document.querySelector('#tabs [data-tab="ai"] span');
-    if (lab) lab.textContent = ST.open.length ? `AI 보고·승인 (${ST.open.length})` : 'AI 보고·승인';
+    if (lab) lab.textContent = ST.open.length ? `내 ERP (승인 ${ST.open.length})` : '내 ERP';
   }
 
   async function showBrief(d){
@@ -68,12 +68,15 @@ with (APP) {
     const sec = $('#tab-ai');
     if (!sec.dataset.built) {
       sec.dataset.built = 1;
-      sec.innerHTML = `<div class="ai-grid">
+      sec.innerHTML = `<div id="aiStaffSlot"></div>
+      <div class="card ai-sched"><div class="card-h"><h3>내 일정 <span class="hint">앞으로 2주</span></h3><button type="button" class="ghost" id="aiSchedAdd">한결에게 일정 맡기기</button></div><div id="aiSchedList"></div></div>
+      <div class="ai-grid">
         <div class="card"><div class="card-h"><h3>승인 대기 <span class="hint" id="aiOpenN"></span></h3><button type="button" class="ghost" id="aiReload">새로고침</button></div><div id="aiOpen"></div></div>
         <div class="card"><div class="card-h"><h3 id="aiBriefT">아침 브리핑</h3><select id="aiDates" class="dr-sel" aria-label="브리핑 날짜"></select></div><article class="report" id="aiBrief"></article></div>
         <div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div>
       </div>`;
-      $('#aiReload').onclick = async () => { await load(); renderAll(); toast('새로 불러왔습니다'); };
+      $('#aiReload').onclick = async () => { await load(); SF.at = 0; await refreshSched(); renderAll(); toast('새로 불러왔습니다'); };
+      $('#aiSchedAdd').onclick = () => openStaff('비서실장');
       $('#aiDates').onchange = e => showBrief(e.target.value);
       await load();
     }
@@ -86,10 +89,11 @@ with (APP) {
     });
     $('#aiDates').innerHTML = ST.briefs.map(b => `<option value="${H(b.date)}"${b.date === ST.brief ? ' selected' : ''}>${H(b.date)}</option>`).join('') || '<option>브리핑 없음</option>';
     if (ST.brief) showBrief(ST.brief); else $('#aiBrief').innerHTML = '<p class="hint">아직 브리핑이 없습니다. 매일 10시에 비서실장 한결이 씁니다.</p>';
+    renderStaff().catch(e => console.error(e)); renderSchedList();
     $('#aiDone').innerHTML = ST.done.length ? `<thead><tr><th class="l">처리</th><th class="l">구분</th><th class="l">건</th><th class="l">결과</th><th class="l">메모</th></tr></thead><tbody>${ST.done.map(r => `<tr><td class="l">${H(when(r.decided_at))}</td><td class="l">${H(kindName(r.kind))}</td><td class="l">${H(r.title)}</td><td class="l"><span class="ai-st st-${r.status === '반려' ? 'no' : 'yes'}">${H(r.status)}</span></td><td class="l hint">${H(r.memo || '')}</td></tr>`).join('')}</tbody>` : '<tbody><tr><td class="l hint">아직 처리한 건이 없습니다.</td></tr></tbody>';
   }
 
-  DR.tab({id: 'ai', label: 'AI 보고·승인', render,
+  DR.tab({id: 'ai', label: '내 ERP', render,
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9.5h8M8 13h5"/><path d="m13.5 16.5 1.7 1.7 3.3-3.4"/></svg>'});
   const btn = document.querySelector('#tabs [data-tab="ai"]');
   btn.dataset.perm = 'ai.ceo'; btn.classList.add('hidden');
@@ -152,9 +156,9 @@ with (APP) {
     return bits.join('');
   };
   async function renderStaff(){
-    const dash = $('#tab-dash'); if (!dash || !ME || !ME.perms.has('ai.ceo')) return;
+    const slot = $('#aiStaffSlot'); if (!slot || !ME || !ME.perms.has('ai.ceo')) return;
     let box = $('#aiStaff');
-    if (!box) { dash.insertAdjacentHTML('afterbegin', '<div class="card ai-staff" id="aiStaff" aria-live="polite"></div>'); box = $('#aiStaff'); }
+    if (!box) { slot.innerHTML = '<div class="card ai-staff" id="aiStaff" aria-live="polite"></div>'; box = $('#aiStaff'); }
     await loadStaff();
     const cards = STAFF.map(st => {
       const S = staffState(st);
@@ -215,8 +219,8 @@ with (APP) {
     if (!$('#dlg').open) $('#dlg').showModal();
   }
   const prevRender = window.DR_RENDER;
-  window.DR_RENDER = () => { if (prevRender) prevRender(); if (APP.tab === 'dash') renderStaff().catch(e => console.error(e)); };
-  setInterval(() => { if (APP.tab === 'dash' && ME && ME.perms.has('ai.ceo') && !document.hidden) { SF.at = 0; renderStaff().catch(() => {}); } }, 6e4);
+  window.DR_RENDER = () => { if (prevRender) prevRender(); };
+  setInterval(() => { if (APP.tab === 'ai' && ME && ME.perms.has('ai.ceo') && !document.hidden) { SF.at = 0; renderStaff().catch(() => {}); } }, 6e4);
 
   /* ---------- 대표이사 일정 (ai_schedule) → 대시보드 업무 캘린더 ----------
      비서실장 한결이 넣고 고친다. 포털에서는 보기만. app.js renderCal/calDay 가 window.CAL_EXTRA 를 부른다. */
@@ -230,6 +234,15 @@ with (APP) {
     const from = new Date(Date.now() - 62 * 864e5).toISOString(), to = new Date(Date.now() + 120 * 864e5).toISOString();
     const {data, error} = await SBC.from('ai_schedule').select('*').gte('starts_at', from).lte('starts_at', to).order('starts_at', {ascending: true});
     SC.err = error ? error.message : ''; SC.rows = data || []; SC.at = Date.now();
+  }
+  function renderSchedList(){
+    const el = $('#aiSchedList'); if (!el) return;
+    if (SC.err) { el.innerHTML = `<p class="hint">일정표를 불러오지 못했습니다: ${H(SC.err)}</p>`; return; }
+    const td = kd(new Date()), end = kd(new Date(Date.now() + 14 * 864e5)), days = [];
+    for (let i = 0; i <= 14; i++) { const ds = kd(new Date(Date.now() + i * 864e5)); const L = scDay(ds); if (L.length) days.push([ds, L]); }
+    el.innerHTML = days.length ? `<div class="ai-sl">${days.map(([ds, L]) => { const d0 = new Date(ds + 'T00:00:00'); return `<div class="ai-sl-d${ds === td ? ' today' : ''}"><div class="ai-sl-k"><b>${+ds.slice(5, 7)}.${+ds.slice(8)}</b><small>${ds === td ? '오늘' : '일월화수목금토'[d0.getDay()] + '요일'}</small></div><div class="cl-list">${L.map(r => `<button type="button" class="cl ceo-cl" data-ceo="${H(r.id)}"><i aria-hidden="true"></i><span><b>${H(r.title)}</b><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}${r.status === '완료' ? ' · 끝남' : ''}</small></span></button>`).join('')}</div></div>`; }).join('')}</div>`
+      : `<p class="hint">${H(td)}부터 ${H(end)}까지 잡힌 일정이 없습니다. '한결에게 일정 맡기기'로 넣거나 erp-ai 세션에서 한결에게 말씀하세요.</p>`;
+    window.CAL_EXTRA.bind(el);
   }
   function openSched(id){
     const r = SC.rows.find(x => x.id === id); if (!r) return;
@@ -250,7 +263,7 @@ with (APP) {
     },
     bind: root => root.querySelectorAll('[data-ceo]').forEach(b => b.onclick = e => { e.stopPropagation(); openSched(b.dataset.ceo); }),
   };
-  async function refreshSched(){ try { await loadSched(); if (APP.tab === 'dash' && typeof renderCal === 'function') renderCal(); } catch (e) {} }
+  async function refreshSched(){ try { await loadSched(); if (APP.tab === 'dash' && typeof renderCal === 'function') renderCal(); renderSchedList(); } catch (e) {} }
   setInterval(() => { if (ME && ME.perms.has('ai.ceo') && !document.hidden) refreshSched(); }, 6e4);
 
   // 로그인 뒤 대표이사인지 한 번 확인해 메뉴를 켠다 (함수가 아직 없거나 대표이사가 아니면 계속 숨김)
@@ -258,7 +271,7 @@ with (APP) {
   const check = setInterval(async () => {
     if (!ME || !ORG) { if (++tries > 240) clearInterval(check); return; }
     clearInterval(check);
-    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); renderAll(); if (APP.tab === 'dash') renderStaff().catch(() => {}); refreshSched(); } } catch (e) {}
+    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); await refreshSched(); renderAll(); const old = $('#tab-dash #aiStaff'); if (old) old.remove(); } } catch (e) {}
   }, 500);
 })();
 }

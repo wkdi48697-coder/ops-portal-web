@@ -59,3 +59,10 @@
 .ai-sd-tb td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
 .ai-sd-tb td:first-child{white-space:nowrap;color:var(--ink2,inherit)}
 .ai-sd-tb .p-bad{color:var(--crit,#e5484d)}.ai-sd-tb .p-run{color:var(--brand,#2f5bff)}
+/* 내 ERP: 내 일정 */
+#tab-ai > .card, #tab-ai #aiStaffSlot > .card{margin-bottom:16px}
+.ai-sl{display:grid;gap:10px}
+.ai-sl-d{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:start}
+.ai-sl-k b{display:block;font-size:17px}
+.ai-sl-k small{color:var(--ink2,inherit)}
+.ai-sl-d.today .ai-sl-k b{color:var(--brand,#2f5bff)}
