@@ -33,3 +33,8 @@
 .ai-sc.s-bad{border-left-color:var(--crit)}.ai-sc.s-bad .ai-sc-st{color:var(--crit)}
 .ai-sc.s-warn{border-left-color:var(--warn)}.ai-sc.s-warn .ai-sc-st{color:var(--warn)}
 .ai-sc.s-off,.ai-sc.s-none{opacity:.75}
+/* 업무 캘린더: 대표이사 일정 */
+.ct.ceo-ev{--tc:var(--ink);background:var(--tone-dark);color:var(--tone-dark-ink);border-color:transparent}
+.ct.ceo-ev .ct-who{color:var(--tone-dark-ink2)}
+.ct.ceo-ev.done{opacity:.55}
+.cl.ceo-cl{--tc:var(--ink)}

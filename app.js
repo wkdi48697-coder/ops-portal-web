@@ -2428,7 +2428,7 @@ function renderCal(dir){
   for (let i = 0; i < lead; i++) cells.push('<div class="cd out" aria-hidden="true"></div>');
   for (let dd = 1; dd <= days; dd++) {
     const ds = `${CAL.ym}-${String(dd).padStart(2, '0')}`, ts = (byDay[ds] || []).sort((a, b) => (PR[a.pri] ?? 1) - (PR[b.pri] ?? 1)), wd = (lead + dd - 1) % 7;
-    const items = [...ts.map(chip), ...(vDay[ds] || []).sort((a, b) => VS.timeOf(a).localeCompare(VS.timeOf(b))).map(VS ? VS.chip : () => '')], lim = VS ? 4 : 3;
+    const EX = window.CAL_EXTRA, items = [...(EX ? EX.chips(ds) : []), ...ts.map(chip), ...(vDay[ds] || []).sort((a, b) => VS.timeOf(a).localeCompare(VS.timeOf(b))).map(VS ? VS.chip : () => '')], lim = VS ? 4 : 3;
     cells.push(`<div class="cd${ds === td ? ' today' : ''}${wd === 0 ? ' sun' : wd === 6 ? ' sat' : ''}${ds < td ? ' past' : ''}${items.length ? ' has' : ''}" data-d="${ds}" style="--i:${dd}"><span class="cdn">${dd}</span>
       ${items.slice(0, lim).join('')}${items.length > lim ? `<button type="button" class="ct more" data-more="${ds}">+${items.length - lim}건 더</button>` : ''}</div>`);
   }
@@ -2454,6 +2454,7 @@ function renderCal(dir){
   card.querySelectorAll('[data-id]').forEach(b => b.onclick = e => { e.stopPropagation(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
   card.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); calDay(b.dataset.more); });
   if (VS) VS.bind(card);
+  if (window.CAL_EXTRA) window.CAL_EXTRA.bind(card);   // 대표이사 일정 (ai-inbox.js)
   // 날짜를 누르면 그날 일정부터 보여 줌 (업무 지시·방문 일정 추가는 그 창 안의 버튼으로)
   g.querySelectorAll('.cd[data-d]').forEach(c => c.onclick = () => calDay(c.dataset.d));
 }
@@ -2468,13 +2469,15 @@ function calDay(ds){
   const row = (t, tail) => { const st = taskState(t), un = t.who && t.lane === '지시' && !taskAck(t);
     return `<button type="button" class="cl s-${st.k}" data-id="${esc(t.id)}" style="--tc:${teamCol(t.dept)}"><i aria-hidden="true"></i><span><b>${t.pri === 'h' ? '<em class="cd-urg">긴급</em>' : ''}${esc(t.title)}</b><small>${esc(personName(t.who) || '담당 미정')} · ${esc(deptName(t.dept))} · ${TASK_ST[st.k]}${t.who ? (un ? ' · <span class="cd-un">수신 확인 전</span>' : taskAck(t) ? ' · 수신 확인' : '') : ''}</small></span>${tail ? `<em>${tail}</em>` : ''}</button>`; };
   const vis = VS ? VS.dayList(ds) : '';
+  const EX = window.CAL_EXTRA, exList = EX ? EX.dayList(ds) : '', nEx = EX ? EX.count(ds) : 0;
   const nVis = VS ? (vis.match(/data-vid=/g) || []).length : 0;
   const who = CAL.who ? personName(CAL.who) : CAL.team ? deptName(CAL.team) : '';
   const sec = (title, n, body, hint) => `<section class="cd-sec"><h4>${title} <span class="hint">${n}건${hint ? ' · ' + hint : ''}</span></h4>${body}</section>`;
   f.innerHTML = `<div class="cd-head"><div class="cd-date"><b>${+ds.slice(8)}</b><span>${ds.slice(0, 4)}년 ${+ds.slice(5, 7)}월 · ${wd}요일</span><small>${rel}${who ? ' · ' + esc(who) + '만 보는 중' : ''}</small></div>
-      <div class="cd-count"><span><b>${due.length}</b>마감</span>${VS ? `<span><b>${nVis}</b>방문</span>` : ''}<span><b>${made.length}</b>지시</span></div></div>
+      <div class="cd-count"><span><b>${due.length}</b>마감</span>${VS ? `<span><b>${nVis}</b>방문</span>` : ''}<span><b>${made.length}</b>지시</span>${EX ? `<span><b>${nEx}</b>내 일정</span>` : ''}</div></div>
     <div class="cd-body">
-      ${due.length || nVis || made.length ? '' : '<p class="cd-empty">이날 잡힌 일정이 없습니다.</p>'}
+      ${due.length || nVis || made.length || nEx ? '' : '<p class="cd-empty">이날 잡힌 일정이 없습니다.</p>'}
+      ${exList}
       ${due.length ? sec('이날 마감 업무', due.length, `<div class="cl-list">${due.map(t => row(t)).join('')}</div>`) : ''}
       ${vis ? `<section class="cd-sec">${vis}</section>` : ''}
       ${made.length ? sec('이날 지시된 업무', made.length, `<div class="cl-list">${made.map(t => row(t, '기한 ' + esc(t.due.slice(5).replace('-', '/')))).join('')}</div>`, '마감은 다른 날') : ''}
@@ -2483,6 +2486,7 @@ function calDay(ds){
     <div class="btns"><span class="cd-add">${can('task.create') ? `<button type="button" id="cdTask">+ 이날 마감으로 업무 지시</button>` : ''}${VS && ds >= td ? `<button type="button" class="ghost" data-vplan="${esc(ds)}">+ 방문 일정</button>` : ''}</span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
   f.onsubmit = null;
   if (VS) VS.bind(f);
+  if (EX) EX.bind(f);
   f.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { $('#dlg').close(); editTask(ORG.tasks.find(t => t.id === b.dataset.id)); });
   const nt = $('#cdTask'); if (nt) nt.onclick = () => { $('#dlg').close(); editTask(null, {dept: CAL.team, due: ds}); };
   $('#dlg').showModal();

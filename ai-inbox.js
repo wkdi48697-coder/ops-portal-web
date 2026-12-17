@@ -172,12 +172,47 @@ with (APP) {
   window.DR_RENDER = () => { if (prevRender) prevRender(); if (APP.tab === 'dash') renderStaff().catch(e => console.error(e)); };
   setInterval(() => { if (APP.tab === 'dash' && ME && ME.perms.has('ai.ceo') && !document.hidden) { SF.at = 0; renderStaff().catch(() => {}); } }, 6e4);
 
+  /* ---------- 대표이사 일정 (ai_schedule) → 대시보드 업무 캘린더 ----------
+     비서실장 한결이 넣고 고친다. 포털에서는 보기만. app.js renderCal/calDay 가 window.CAL_EXTRA 를 부른다. */
+  const SC = {rows: [], at: 0, err: ''};
+  const kd = s => new Date(s).toLocaleDateString('sv', {timeZone: 'Asia/Seoul'});
+  const kt = s => new Date(s).toLocaleTimeString('sv', {timeZone: 'Asia/Seoul'}).slice(0, 5);
+  const scDay = ds => SC.rows.filter(r => r.status !== '취소' && kd(r.starts_at) <= ds && kd(r.ends_at || r.starts_at) >= ds)
+    .sort((a, b) => (a.all_day === b.all_day ? 0 : a.all_day ? -1 : 1) || a.starts_at.localeCompare(b.starts_at));
+  const scTime = r => r.all_day ? '하루 종일' : kt(r.starts_at) + (r.ends_at ? '–' + kt(r.ends_at) : '');
+  async function loadSched(){
+    const from = new Date(Date.now() - 62 * 864e5).toISOString(), to = new Date(Date.now() + 120 * 864e5).toISOString();
+    const {data, error} = await SBC.from('ai_schedule').select('*').gte('starts_at', from).lte('starts_at', to).order('starts_at', {ascending: true});
+    SC.err = error ? error.message : ''; SC.rows = data || []; SC.at = Date.now();
+  }
+  function openSched(id){
+    const r = SC.rows.find(x => x.id === id); if (!r) return;
+    const fm = $('#dlgForm');
+    fm.innerHTML = `<h3>${H(r.title)}</h3><p class="desc"><b>${H(kd(r.starts_at))} · ${H(scTime(r))}</b>${r.place ? `<br>장소: ${H(r.place)}` : ''}${r.memo ? `<br>${H(r.memo)}` : ''}<br>상태: ${H(r.status)}</p>
+      <p class="hint">대표이사 일정 · 비서실장 한결이 관리합니다. 바꾸거나 취소하려면 한결에게 말씀하세요.</p>
+      <div class="btns"><span></span><div><button value="cancel" class="ghost">닫기</button></div></div>`;
+    fm.onsubmit = null;
+    if (!$('#dlg').open) $('#dlg').showModal();
+  }
+  window.CAL_EXTRA = {
+    chips: ds => !ME || !ME.perms.has('ai.ceo') ? [] : scDay(ds).map(r => `<button type="button" class="ct ceo-ev${r.status === '완료' ? ' done' : ''}" data-ceo="${H(r.id)}" title="내 일정 · ${H(scTime(r))} · ${H(r.title)}${r.place ? ' · ' + H(r.place) : ''}"><span>${r.all_day ? '' : `<em class="ct-who">${H(kt(r.starts_at))}</em>`}${H(r.title)}</span></button>`),
+    count: ds => !ME || !ME.perms.has('ai.ceo') ? 0 : scDay(ds).length,
+    dayList: ds => {
+      if (!ME || !ME.perms.has('ai.ceo')) return '';
+      const L = scDay(ds); if (!L.length) return '';
+      return `<section class="cd-sec"><h4>내 일정 <span class="hint">${L.length}건 · 한결이 관리</span></h4><div class="cl-list">${L.map(r => `<button type="button" class="cl ceo-cl" data-ceo="${H(r.id)}"><i aria-hidden="true"></i><span><b>${H(r.title)}</b><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}${r.status === '완료' ? ' · 끝남' : ''}</small></span></button>`).join('')}</div></section>`;
+    },
+    bind: root => root.querySelectorAll('[data-ceo]').forEach(b => b.onclick = e => { e.stopPropagation(); openSched(b.dataset.ceo); }),
+  };
+  async function refreshSched(){ try { await loadSched(); if (APP.tab === 'dash' && typeof renderCal === 'function') renderCal(); } catch (e) {} }
+  setInterval(() => { if (ME && ME.perms.has('ai.ceo') && !document.hidden) refreshSched(); }, 6e4);
+
   // 로그인 뒤 대표이사인지 한 번 확인해 메뉴를 켠다 (함수가 아직 없거나 대표이사가 아니면 계속 숨김)
   let tries = 0;
   const check = setInterval(async () => {
     if (!ME || !ORG) { if (++tries > 240) clearInterval(check); return; }
     clearInterval(check);
-    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); renderAll(); if (APP.tab === 'dash') renderStaff().catch(() => {}); } } catch (e) {}
+    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); renderAll(); if (APP.tab === 'dash') renderStaff().catch(() => {}); refreshSched(); } } catch (e) {}
   }, 500);
 })();
 }
