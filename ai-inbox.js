@@ -153,16 +153,30 @@ with (APP) {
     window.CAL_EXTRA.bind(el);
   }
 
-  const card = r => {
-    const [kn, effect] = KIND[r.kind] || [r.kind, '승인으로 기록됩니다.'];
-    const rv = r.review_ok == null ? '<span class="ai-rv wait">검수 전</span>' : r.review_ok ? '<span class="ai-rv ok">꼼꼼 검수 통과</span>' : '<span class="ai-rv bad">꼼꼼 검수 지적 있음</span>';
-    return `<article class="ai-req" data-id="${H(r.id)}">
-      <div class="ai-req-h"><div><small>${H(kn)} · ${H(r.staff || '')} · ${H(when(r.created_at))}</small><h4>${H(r.title)}</h4></div>${rv}</div>
-      ${r.draft ? `<div class="report ai-draft">${md(r.draft)}</div>` : ''}
-      ${r.review ? `<details class="ai-review"><summary>검수 의견 보기</summary><div class="report">${md(r.review)}</div></details>` : ''}
-      <p class="hint">${H(effect)}</p>
-      <div class="ai-act"><input type="text" maxlength="500" placeholder="메모 (선택) — 반려 이유나 지시 사항" aria-label="메모" data-memo>
-        <button type="button" class="ghost" data-do="반려">반려</button><button type="button" data-do="승인">승인</button></div>
+  // 승인함 (디자인부 시안 A 지면형): 부서 색 띠 · 제목 · 근거 숫자 칸 · "승인하면" 한 줄 · 메모와 버튼
+  const apSplit = t => {   // 초안 글에서 숫자 칸과 남는 글을 나눈다
+    const parts = String(t || '').replace(/\*\*/g, '').split(/[.。]\s+|,\s+|;\s*|\n+/).map(x => x.trim().replace(/[.。]$/, '')).filter(Boolean);
+    const num = [], txt = [];
+    parts.forEach(x => { const m = NUMRX.exec(x); if (m && m[1].length <= 18 && num.length < 4) num.push([m[1].replace(/[(:：]\s*$/, '').trim(), m[2].trim()]); else txt.push(x); });
+    return {num, txt: txt.join('. ')};
+  };
+  const card = (r, i) => {
+    const effect = (KIND[r.kind] || [, '승인으로 기록됩니다.'])[1];
+    const st = STAFF.find(x => x.k === r.staff) || {}, tone = TONE[r.staff] || 'var(--np-ink)';
+    const rv = r.review_ok == null ? ['검수 전', ''] : r.review_ok ? ['꼼꼼 검수 통과', 'ok'] : ['꼼꼼 검수 지적 있음', 'bad'];
+    const {num, txt} = apSplit(r.draft);
+    return `<article class="ap-item" data-id="${H(r.id)}" style="--tone:${tone};animation-delay:${Math.min(i, 6) * 40}ms">
+      <div class="ap-band" aria-hidden="true"></div>
+      <div class="ap-body"><p class="ap-who"><b>${H(st.dept || st.role || r.staff || '')}</b> · ${H(st.name || '')} · ${H(when(r.created_at))}</p>
+        <h3>${H(r.title)}</h3>
+        ${num.length ? `<div class="ap-nums">${num.map(([k, v]) => `<div><b>${H(k)}</b><strong class="${/^[-–]|0원$|없음/.test(v) ? 'neg' : ''}">${H(v)}</strong></div>`).join('')}</div>` : ''}
+        ${txt ? `<p class="ap-txt">${H(txt)}</p>` : ''}
+        <p class="ap-then"><b>승인하면</b> ${H(effect.replace(/^승인하면\s*/, ''))}</p>
+        <p class="ap-check ${rv[1]}">${H(rv[0])}</p>
+        ${r.review ? `<details class="ap-rev"><summary>검수 의견 보기</summary><div class="report">${md(r.review)}</div></details>` : ''}</div>
+      <div class="ap-act"><button type="button" class="ap-memo-t" aria-expanded="false">메모 남기기</button>
+        <label class="ap-memo"><span>메모</span><textarea maxlength="500" rows="2" placeholder="반려 이유나 지시" data-memo></textarea></label>
+        <div class="ap-btns"><button type="button" class="ghost" data-do="반려">반려</button><button type="button" data-do="승인">승인</button></div></div>
     </article>`;
   };
 
@@ -191,10 +205,10 @@ with (APP) {
       <div class="card npcal"><div class="npcal-h"><div><span class="np-tab">내 일정</span><p class="np-date" id="npCalTitle"></p></div>
         <div class="npcal-nav"><button type="button" class="ghost" id="npPrev" title="지난달">이전</button><button type="button" class="ghost" id="npToday">오늘</button><button type="button" class="ghost" id="npNext" title="다음달">다음</button><button type="button" id="aiSchedAdd">한결에게 일정 맡기기</button></div></div>
         <div id="aiSchedList"></div></div>
-      <div class="ai-grid">
-        <div class="card"><div class="card-h"><h3>승인 대기 <span class="hint" id="aiOpenN"></span></h3><button type="button" class="ghost" id="aiReload">새로고침</button></div><div id="aiOpen"></div></div>
-        <div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div>
-      </div>`;
+      <div class="card np ap" id="aiApCard"><span class="np-tab">승인함</span>
+        <header class="ap-head"><h2 class="ap-h1" id="aiOpenN">승인 대기</h2><div class="ap-meta"><span id="aiOpenAt"></span><button type="button" class="ghost" id="aiReload">새로고침</button></div></header>
+        <div id="aiOpen"></div></div>
+      <div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div>`;
       $('#npPrev').onclick = () => { CALM.m--; if (CALM.m < 0) { CALM.m = 11; CALM.y--; } renderSchedList(); };
       $('#npNext').onclick = () => { CALM.m++; if (CALM.m > 11) { CALM.m = 0; CALM.y++; } renderSchedList(); };
       $('#npToday').onclick = () => { const t = new Date(kd(new Date()) + 'T00:00:00'); CALM.y = t.getFullYear(); CALM.m = t.getMonth(); renderSchedList(); };
@@ -203,11 +217,14 @@ with (APP) {
       $('#aiDates').onchange = e => showBrief(e.target.value);
       await load();
     }
-    if (ST.err) { $('#aiOpen').innerHTML = `<p class="hint">불러오지 못했습니다: ${H(ST.err)}</p>`; return; }
-    $('#aiOpenN').textContent = ST.open.length ? `${ST.open.length}건` : '';
-    $('#aiOpen').innerHTML = ST.open.length ? ST.open.map(card).join('') : '<p class="hint">승인 기다리는 건이 없습니다. AI 직원이 승인 요청을 올리면 여기에 나타납니다.</p>';
-    $('#aiOpen').querySelectorAll('.ai-req').forEach(el => {
-      const r = ST.open.find(x => x.id === el.dataset.id);
+    if (ST.err) { $('#aiOpen').innerHTML = `<div class="ap-err" role="alert"><p class="ap-e1">승인함을 불러오지 못했습니다</p><p class="hint">새로고침을 눌러 다시 불러와 주세요. 이미 누른 승인은 저장돼 있습니다. (${H(ST.err)})</p></div>`; return; }
+    $('#aiOpenN').innerHTML = `승인 대기 ${ST.open.length}건${ST.open.length ? '<small>오늘 정하실 것</small>' : ''}`;
+    $('#aiOpenAt').textContent = new Date().toTimeString().slice(0, 5) + ' 갱신';
+    $('#aiOpen').innerHTML = ST.open.length ? ST.open.map(card).join('')
+      : '<div class="ap-empty"><p class="ap-e1">오늘 정하실 것이 없습니다</p><p class="hint">직원들이 새로 올리면 여기와 아침 브리핑에 함께 뜹니다.</p></div>';
+    $('#aiOpen').querySelectorAll('.ap-item').forEach(el => {
+      const r = ST.open.find(x => x.id === el.dataset.id), t = el.querySelector('.ap-memo-t');
+      t.onclick = () => { const o = el.classList.toggle('memo-on'); t.setAttribute('aria-expanded', o); if (o) el.querySelector('[data-memo]').focus(); };
       el.querySelectorAll('[data-do]').forEach(b => b.onclick = () => decide(r, b.dataset.do, el.querySelector('[data-memo]').value.trim()));
     });
     $('#aiDates').innerHTML = ST.briefs.map(b => `<option value="${H(b.date)}"${b.date === ST.brief ? ' selected' : ''}>${H(b.date)}</option>`).join('') || '<option>브리핑 없음</option>';

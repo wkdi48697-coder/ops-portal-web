@@ -288,3 +288,39 @@ html[data-theme="dark"] .og{--np-ink:#eef2f4;--np-sub:#a9b6bd;--np-red:#ff5a4f;-
   .np-lead > * .np-kpi:not(.np-mini) th:nth-child(n+5),.np-lead > * .np-kpi:not(.np-mini) td:nth-child(n+5){display:none}
   .np-risk{overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
+/* 승인함 · 디자인부 시안 A(지면형) */
+.ap{margin-bottom:var(--gap)}
+.ap-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:3px solid var(--np-rule);padding:14px 0 16px}
+.ap-h1{margin:0;font-family:"Noto Serif KR","Nanum Myeongjo",serif;font-size:clamp(30px,5vw,48px);line-height:1.05;letter-spacing:-.02em;color:var(--np-ink)}
+.ap-h1 small{font-family:inherit;font-size:.4em;color:var(--np-sub);margin-left:8px;letter-spacing:0}
+.ap-meta{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--np-sub)}
+.ap-item{display:grid;grid-template-columns:6px minmax(0,1fr) 220px;gap:0 22px;padding:22px 0;border-bottom:1px solid var(--np-hair);animation:apIn .32s cubic-bezier(.23,1,.32,1) both}
+@keyframes apIn{from{opacity:0;transform:translateY(6px)}}
+.ap-band{background:var(--tone);border-radius:3px}
+.ap-who{margin:0 0 4px;font-size:13px;color:var(--np-sub)}.ap-who b{color:var(--tone)}
+.ap-body h3{margin:0;font-size:20px;line-height:1.35;letter-spacing:-.01em;color:var(--np-ink)}
+.ap-nums{display:flex;flex-wrap:wrap;margin-top:14px;border-top:1px solid var(--np-hair)}
+.ap-nums div{padding:10px 18px 0 0;margin-right:18px;border-right:1px solid var(--np-hair)}.ap-nums div:last-child{border-right:0}
+.ap-nums b{display:block;font-size:12px;color:var(--np-sub);font-weight:600}
+.ap-nums strong{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--np-ink)}
+.ap-nums .neg{color:var(--np-red)}
+.ap-txt{margin:12px 0 0;font-size:14px;color:var(--np-sub);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ap-then{margin:10px 0 0;font-size:13px;color:var(--np-sub)}.ap-then b{color:var(--np-ink);margin-right:2px}
+.ap-check{margin:10px 0 0;font-size:12px;color:var(--np-sub);border-left:3px solid #5b4a9e;padding-left:8px}
+.ap-check.ok{border-color:#2f7d5b}.ap-check.bad{border-color:var(--np-red);color:var(--np-red)}
+.ap-rev{margin-top:8px;font-size:13px}.ap-rev summary{cursor:pointer;color:var(--np-sub)}
+.ap-act{display:flex;flex-direction:column;gap:8px}
+.ap-memo{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--np-sub)}
+.ap-memo textarea{font:inherit;font-size:13px;border:1px solid var(--np-hair);background:transparent;color:var(--np-ink);border-radius:8px;padding:8px 10px;resize:vertical;min-height:44px}
+.ap-memo-t{display:none}
+.ap-btns{display:flex;gap:8px}.ap-btns button{flex:1;min-height:44px;font-weight:700}
+.ap-empty,.ap-err{padding:44px 0;text-align:center}.ap-err{text-align:left;border-left:4px solid var(--np-red);padding:16px 18px;margin-top:18px;background:var(--np-panel)}
+.ap-e1{margin:0 0 6px;font-family:"Noto Serif KR","Nanum Myeongjo",serif;font-size:22px;font-weight:700;color:var(--np-ink)}
+@media(max-width:760px){
+  .ap-item{grid-template-columns:5px minmax(0,1fr);gap:0 14px}.ap-act{grid-column:2;margin-top:14px}
+  .ap-head{flex-direction:column;align-items:flex-start}
+  .ap-nums div{padding-right:12px;margin-right:12px}
+  .ap-memo-t{display:block;align-self:flex-start;background:none;border:0;padding:6px 0;min-height:36px;color:var(--np-sub);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+  .ap-memo{display:none}.ap-item.memo-on .ap-memo{display:flex}.ap-item.memo-on .ap-memo-t{display:none}
+}
+@media(prefers-reduced-motion:reduce){.ap-item{animation:none}}
