@@ -197,18 +197,28 @@ with (APP) {
     const sec = $('#tab-ai');
     if (!sec.dataset.built) {
       sec.dataset.built = 1;
-      sec.innerHTML = `<div class="card np" id="aiBriefCard">
+      const TABS = [['note', '숫자 노트'], ['brief', '아침 브리핑'], ['ap', '승인함'], ['staff', '직원'], ['cal', '내 일정'], ['done', '처리 기록']];
+      sec.innerHTML = `<div class="nt" id="nt">
+        <section class="nt-hero"><h1 class="nt-h1" id="ntH1"></h1><p class="nt-lede" id="ntLede"></p>
+          <form class="nt-ask" id="ntAsk"><input id="ntQ" aria-label="울트론에게 묻기" maxlength="2000" placeholder="예: 이번 주 가맹 매출 어땠어?"><button type="submit">묻기</button></form>
+          <div class="nt-chips" id="ntChips"></div><div id="ntAns"></div></section>
+        <div class="nt-book"><div class="nt-bar"><div class="nt-tabs" role="tablist" id="ntTabs">${TABS.map(([k, t], i) => `<button type="button" role="tab" data-pane="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}<i class="nt-ind" aria-hidden="true"></i></div>
+          <span class="nt-sp"></span><div class="nt-seg" id="ntSeg" aria-label="매장 구분">${['전체', '직영', '가맹'].map((k, i) => `<button type="button" data-seg="${k}" aria-pressed="${i === 0}">${k}</button>`).join('')}<i class="nt-pill" aria-hidden="true"></i></div><span class="nt-at" id="ntAt"></span></div>
+        <div class="nt-pane on" data-pane="note"><div class="nt-grid" id="ntGrid"></div></div>
+        <div class="nt-pane" data-pane="brief"><div class="card np" id="aiBriefCard">
         <div class="np-head"><div><span class="np-tab">아침 브리핑</span><p class="np-date" id="npDate">오늘의 브리핑</p></div>
           <div class="np-stamp"><span id="npStamp"></span><select id="aiDates" class="dr-sel" aria-label="브리핑 날짜"></select></div></div>
-        <div id="aiBrief"></div></div>
-      <div id="aiStaffSlot"></div>
-      <div class="card npcal"><div class="npcal-h"><div><span class="np-tab">내 일정</span><p class="np-date" id="npCalTitle"></p></div>
+        <div id="aiBrief"></div></div></div>
+      <div class="nt-pane" data-pane="staff"><div id="aiStaffSlot"></div></div>
+      <div class="nt-pane" data-pane="cal"><div class="card npcal"><div class="npcal-h"><div><span class="np-tab">내 일정</span><p class="np-date" id="npCalTitle"></p></div>
         <div class="npcal-nav"><button type="button" class="ghost" id="npPrev" title="지난달">이전</button><button type="button" class="ghost" id="npToday">오늘</button><button type="button" class="ghost" id="npNext" title="다음달">다음</button><button type="button" id="aiSchedAdd">울트론에게 일정 맡기기</button></div></div>
-        <div id="aiSchedList"></div></div>
-      <div class="card np ap" id="aiApCard"><span class="np-tab">승인함</span>
+        <div id="aiSchedList"></div></div></div>
+      <div class="nt-pane" data-pane="ap"><div class="card np ap" id="aiApCard"><span class="np-tab">승인함</span>
         <header class="ap-head"><h2 class="ap-h1" id="aiOpenN">승인 대기</h2><div class="ap-meta"><span id="aiOpenAt"></span><button type="button" class="ghost" id="aiReload">새로고침</button></div></header>
-        <div id="aiOpen"></div></div>
-      <div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div>`;
+        <div id="aiOpen"></div></div></div>
+      <div class="nt-pane" data-pane="done"><div class="card ai-done-card"><div class="card-h"><h3>최근 처리한 건</h3></div><div class="scroll"><table class="tbl" id="aiDone"></table></div></div></div>
+      </div></div>`;
+      ntWire();
       $('#npPrev').onclick = () => { CALM.m--; if (CALM.m < 0) { CALM.m = 11; CALM.y--; } renderSchedList(); };
       $('#npNext').onclick = () => { CALM.m++; if (CALM.m > 11) { CALM.m = 0; CALM.y++; } renderSchedList(); };
       $('#npToday').onclick = () => { const t = new Date(kd(new Date()) + 'T00:00:00'); CALM.y = t.getFullYear(); CALM.m = t.getMonth(); renderSchedList(); };
@@ -217,6 +227,7 @@ with (APP) {
       $('#aiDates').onchange = e => showBrief(e.target.value);
       await load();
     }
+    renderNote().catch(e => console.error(e));
     if (ST.err) { $('#aiOpen').innerHTML = `<div class="ap-err" role="alert"><p class="ap-e1">승인함을 불러오지 못했습니다</p><p class="hint">새로고침을 눌러 다시 불러와 주세요. 이미 누른 승인은 저장돼 있습니다. (${H(ST.err)})</p></div>`; return; }
     $('#aiOpenN').innerHTML = `승인 대기 ${ST.open.length}건${ST.open.length ? '<small>오늘 정하실 것</small>' : ''}`;
     $('#aiOpenAt').textContent = new Date().toTimeString().slice(0, 5) + ' 갱신';
@@ -231,6 +242,156 @@ with (APP) {
     if (ST.brief) showBrief(ST.brief); else $('#aiBrief').innerHTML = '<p class="hint">아직 브리핑이 없습니다. 매일 10시에 비서실장 울트론이 씁니다.</p>';
     renderStaff().catch(e => console.error(e)); renderSchedList();
     $('#aiDone').innerHTML = ST.done.length ? `<thead><tr><th class="l">처리</th><th class="l">구분</th><th class="l">건</th><th class="l">결과</th><th class="l">메모</th></tr></thead><tbody>${ST.done.map(r => `<tr><td class="l">${H(when(r.decided_at))}</td><td class="l">${H(kindName(r.kind))}</td><td class="l">${H(r.title)}</td><td class="l"><span class="ai-st st-${r.status === '반려' ? 'no' : 'yes'}">${H(r.status)}</span></td><td class="l hint">${H(r.memo || '')}</td></tr>`).join('')}</tbody>` : '<tbody><tr><td class="l hint">아직 처리한 건이 없습니다.</td></tr></tbody>';
+  }
+
+  /* ---------- 숫자 노트 (디자인부 통합 시안, 흑백) ----------
+     바탕: 탭과 전체·직영·가맹 거르개가 모든 숫자판을 바꾼다. 위에 울트론에게 묻는 창,
+     오늘 흐름(매장 → 대표 결정), 이번 주 띠와 결정 창, 매장 지도, 직원 실시간 기록.
+     모션: M42 제목, M34 칩, M37 답·카드, M35 탭, M32 거르개, M29 숫자, M15 흐름, M04 막힌 칸, M16 도넛, M13 막대, M41 결정 창, M43 지도·목록, M12 실시간, M02·M03 불러오는 중 */
+  const NT = {seg: '전체', chip: '오늘 브리핑', ap: null, latest: null, at: 0, io: null};
+  const RM = matchMedia('(prefers-reduced-motion: reduce)');
+  function ntSlide(box, sel, ind){   // M35 탭 밑줄 · M32 거르개 알약을 고른 칸으로 미끄러뜨린다
+    const b = box.querySelector(sel), i = box.querySelector(ind); if (!b || !i) return;
+    i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`;
+  }
+  function ntPane(k){
+    $('#ntTabs').querySelectorAll('[data-pane]').forEach(b => b.setAttribute('aria-selected', b.dataset.pane === k));
+    document.querySelectorAll('#nt .nt-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === k));
+    $('#ntSeg').hidden = k !== 'note'; ntSlide($('#ntTabs'), '[aria-selected=true]', '.nt-ind');
+    if (k === 'note') ntReveal();
+  }
+  function ntWire(){
+    $('#ntTabs').querySelectorAll('[data-pane]').forEach(b => b.onclick = () => ntPane(b.dataset.pane));
+    $('#ntSeg').querySelectorAll('[data-seg]').forEach(b => b.onclick = () => { NT.seg = b.dataset.seg;
+      $('#ntSeg').querySelectorAll('[data-seg]').forEach(x => x.setAttribute('aria-pressed', x === b)); ntSlide($('#ntSeg'), '[aria-pressed=true]', '.nt-pill'); ntGrid(); });
+    $('#ntAsk').onsubmit = e => { e.preventDefault(); const q = $('#ntQ').value.trim(); openStaff('비서실장'); const t = $('#sdBody'); if (t && q) { t.value = q; t.focus(); } };
+    addEventListener('resize', () => { if (!$('#ntTabs')) return; ntSlide($('#ntTabs'), '[aria-selected=true]', '.nt-ind'); ntSlide($('#ntSeg'), '[aria-pressed=true]', '.nt-pill'); });
+    requestAnimationFrame(() => { ntSlide($('#ntTabs'), '[aria-selected=true]', '.nt-ind'); ntSlide($('#ntSeg'), '[aria-pressed=true]', '.nt-pill'); });
+  }
+  // M29 숫자 롤링: 자릿수마다 0–9 기둥을 세워 위로 굴린다
+  const roll = s => H(s).replace(/\d/g, d => `<span class="rd" style="--d:${d}" aria-hidden="true"><span>${[...'0123456789'].map(n => `<i>${n}</i>`).join('')}</span></span>`);
+  const rollA = s => `<span class="nt-sr">${H(s)}</span>${roll(s)}`;   // 읽기 프로그램에는 숫자 그대로
+  // M37 페이드 업 + M43 스태거: 화면에 들어온 카드만 차례로
+  function ntReveal(){
+    const ws = [...document.querySelectorAll('#ntGrid .nt-w:not(.in)')];
+    if (RM.matches || !('IntersectionObserver' in window)) { ws.forEach(w => w.classList.add('in')); return; }
+    if (!NT.io) NT.io = new IntersectionObserver(es => { let n = 0; es.forEach(e => { if (e.isIntersecting) { const w = e.target; w.style.setProperty('--i', n++); requestAnimationFrame(() => w.classList.add('in')); NT.io.unobserve(w); } }); }, {threshold: .12});
+    ws.forEach(w => NT.io.observe(w));
+  }
+  const nKind = r => r.type === '직영' ? '직영' : r.type === '가맹' ? '가맹' : '';
+  function monthly(ty){
+    if (typeof DATA === 'undefined' || !DATA || !DATA.stores || !DATA.months) return [];
+    return DATA.months.map(m => [m, DATA.stores.filter(r => ty === '전체' ? nKind(r) : nKind(r) === ty).reduce((a, r) => a + ((((r.sales || {})[m]) || [])[0] || 0), 0)]);
+  }
+  const pts = (v, w, h) => { const mx = Math.max(...v, 1) * 1.08; return v.map((x, i) => `${(v.length > 1 ? i / (v.length - 1) * w : w / 2).toFixed(1)},${(h - x / mx * h).toFixed(1)}`).join(' '); };
+  const ntAnswer = () => {
+    const R = NT.latest && NT.latest.R, P = NT.latest && NT.latest.P, open = ST.open;
+    const A = {
+      '오늘 브리핑': () => { const c = P ? items(P.sec['결론']) : []; return ['울트론 · ' + (NT.latest ? when(NT.latest.created_at) + ' 보고' : '브리핑 없음'), c[0] ? headline(c[0]).replace(/:.*$/, '') : '아직 오늘 브리핑이 없습니다', c[1] ? c[1].replace(/:.*$/, '') : '매일 10시에 울트론이 씁니다.', 'brief']; },
+      '정하실 것': () => ['울트론 · 승인함', open.length ? `정하실 것 ${open.length}건이 기다립니다` : '오늘 정하실 것이 없습니다', open[0] ? `가장 먼저 올라온 건: ${open[0].title}` : '올라오면 오늘 흐름의 마지막 칸이 검게 바뀝니다.', 'ntAp'],
+      '잘한 매장': () => { const t = R && R.topStoresLastDay && R.topStoresLastDay[0]; return ['모아 취합 · 울트론 정리', t ? `최근 하루 매출 1위는 ${t.name}입니다` : '매장 매출 자료가 아직 없습니다', t ? `${t.type} · ${won(t.sales)}` : '', 'ntSt']; },
+      '주의 매장': () => { const L = (R && R.riskStores) || []; return ['울트론 · 주의 매장', L.length ? `주의 매장 ${R.riskStoreCount ?? L.length}곳이 있습니다` : '주의 매장이 없습니다', L.slice(0, 3).map(x => x.name).join(', '), 'ntMap']; },
+    };
+    const [a, b, c, go] = A[NT.chip]();
+    return `<div class="nt-ans" role="status"><small>${H(a)}</small><b>${H(b)}</b>${c ? `<p>${H(c)}</p>` : ''}<button type="button" data-go="${go}">관련 숫자판 보기</button></div>`;
+  };
+  function ntChips(){
+    $('#ntChips').innerHTML = ['오늘 브리핑', '정하실 것', '잘한 매장', '주의 매장'].map(k => `<button type="button" data-chip="${k}" aria-pressed="${k === NT.chip}">${k}</button>`).join('');
+    $('#ntAns').innerHTML = ntAnswer();
+    $('#ntChips').querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { NT.chip = b.dataset.chip; ntChips(); });
+    $('#ntAns').querySelectorAll('[data-go]').forEach(b => b.onclick = () => ntGo(b.dataset.go));
+  }
+  function ntGo(id){
+    if (['brief', 'ap', 'staff', 'cal', 'done'].includes(id)) { ntPane(id); $('#ntTabs').scrollIntoView({behavior: RM.matches ? 'auto' : 'smooth', block: 'start'}); return; }
+    ntPane('note'); const e = $('#' + id); if (!e) return;
+    e.scrollIntoView({behavior: RM.matches ? 'auto' : 'smooth', block: 'center'}); e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash');
+  }
+  function ntDecide(){
+    const L = ST.open, box = $('#ntAp'); if (!box) return;
+    if (!L.length) { box.innerHTML = `<h2>결정 창 <span>0건</span></h2><p class="nt-empty">오늘 정하실 것이 없습니다. 올라오면 이번 주 띠가 검게 바뀌고 여기에 열립니다.</p>`; return; }
+    const r = L.find(x => x.id === NT.ap) || L[0]; NT.ap = r.id;
+    const st = STAFF.find(x => x.k === r.staff) || {}, {num, txt} = apSplit(r.draft), effect = (KIND[r.kind] || [, '승인으로 기록됩니다.'])[1];
+    box.innerHTML = `<h2>결정 창 <span>${L.length}건 대기</span></h2><div class="nt-dec" key="${H(r.id)}">
+      <p class="nt-who">${H(when(r.created_at))} · ${H(st.dept || st.role || r.staff || '')} ${H(st.name || '')}</p><h3>${H(r.title)}</h3>
+      ${num.length ? `<dl class="nt-nums">${num.map(([k, v]) => `<div><dt>${H(k)}</dt><dd>${H(v)}</dd></div>`).join('')}</dl>` : ''}
+      ${txt ? `<p class="nt-txt">${H(txt)}</p>` : ''}<p class="nt-then"><b>승인하면</b> ${H(effect.replace(/^승인하면\s*/, ''))}</p>
+      <label class="nt-memo"><span>메모 (반려 이유나 지시)</span><textarea rows="2" maxlength="500" data-memo></textarea></label>
+      <div class="nt-btns"><button type="button" class="nt-gh" data-do="반려">반려</button><button type="button" class="nt-pri" data-do="승인">승인</button></div></div>
+      ${L.length > 1 ? `<div class="nt-more">${L.map(x => { const s = STAFF.find(y => y.k === x.staff) || {}; return `<button type="button" data-ap="${H(x.id)}" aria-pressed="${x.id === r.id}">${H(s.name || x.staff)} · ${H(x.title.slice(0, 14))}${x.title.length > 14 ? '…' : ''}</button>`; }).join('')}</div>` : ''}`;
+    box.querySelectorAll('[data-do]').forEach(b => b.onclick = () => decide(r, b.dataset.do, box.querySelector('[data-memo]').value.trim()));
+    box.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { NT.ap = b.dataset.ap; ntDecide(); ntWeekSel(); });
+  }
+  const ntWeekSel = () => document.querySelectorAll('#ntWeek [data-ap]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ap === NT.ap));
+  function ntGrid(){
+    const g = $('#ntGrid'); if (!g) return;
+    const R = NT.latest && NT.latest.R, d = (R && R.direct) || {}, f = (R && R.franchise) || {}, seg = NT.seg;
+    const X = seg === '직영' ? d : seg === '가맹' ? f : {mtdSales: (d.mtdSales || 0) + (f.mtdSales || 0), growthVsPrevMonth: d.mtdSales != null && f.mtdSales != null && d.growthVsPrevMonth != null && f.growthVsPrevMonth != null ? ((d.mtdSales + f.mtdSales) / (d.mtdSales / (1 + d.growthVsPrevMonth) + f.mtdSales / (1 + f.growthVsPrevMonth)) - 1) : null};
+    const mon = R && R.month ? +String(R.month).slice(5) + '월' : '이번 달', thru = R && R.salesThroughDay ? ` 1–${R.salesThroughDay}일` : '';
+    const full = L => L.filter(x => typeof DATA === 'undefined' || !DATA || x[0] !== DATA.cur);   // 진행 중인 달은 덜 찬 숫자라 추이에서 뺀다
+    const M = full(monthly(seg)), MD = full(monthly('직영')).map(x => x[1]), MF = full(monthly('가맹')).map(x => x[1]);
+    const spark = v => v.length > 1 ? `<svg class="nt-spark" viewBox="0 0 200 26" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts(v, 200, 26)}"/></svg>` : '';
+    const kpi = [[seg + ' ' + mon + ' 매출', won(X.mtdSales), X.growthVsPrevMonth, M.map(x => x[1])], ['직영', won(d.mtdSales), d.growthVsPrevMonth, MD], ['가맹', won(f.mtdSales), f.growthVsPrevMonth, MF], ['정하실 것', ST.open.length + '건', null, null]];
+    // 오늘 흐름
+    const sQ = staffState(STAFF.find(x => x.k === '검수')), sB = staffState(STAFF.find(x => x.k === '발주')), sM = staffState(STAFF.find(x => x.k === '취합'));
+    const nStores = typeof DATA !== 'undefined' && DATA && DATA.stores ? DATA.stores.filter(r => r.status !== '폐점').length : null;
+    const flow = [['01 매출 수집', nStores != null ? nStores + '곳' : '—', '모아 · ' + (sM.task || sM.state), 'ntMap'], ['02 숫자 검수', sQ.state, '꼼꼼 · ' + (sQ.task || '기록 없음'), 'staff'], ['03 발주 점검', sB.state, '채움 · ' + (sB.task || '기록 없음'), 'staff'],
+      ['04 울트론 보고', NT.latest ? when(NT.latest.created_at).slice(6) : '—', NT.latest ? NT.latest.date.slice(5).replace('-', '.') + ' 브리핑' : '브리핑 없음', 'brief'], ['05 대표 결정', ST.open.length + '건', ST.open.length ? '여기서 기다립니다' : '기다리는 일 없음', 'ntAp']];
+    // 이번 주 (월–일)
+    const today = kd(new Date()), t0 = new Date(today + 'T12:00:00+09:00'), dow = (t0.getUTCDay() + 6) % 7;
+    const days = Array.from({length: 7}, (_, i) => kd(new Date(t0.getTime() + (i - dow) * 864e5)));
+    const idx = s => { const k = kd(s); return k < days[0] ? 0 : k > days[6] ? 6 : days.indexOf(k); };
+    const bar = (a, b, txt, cls, attr) => `<button type="button" class="nt-bar ${cls}" ${attr} style="--a:${a};--b:${b - a + 1}">${H(txt)}</button>`;
+    const rows = [];
+    rows.push(['내 일정', '울트론 관리', days.map((ds, i) => { const L = scDay(ds); return L.length ? `<button type="button" class="nt-bar ev" data-ceo="${H(L[0].id)}" style="--a:${i};--b:1" title="${H(L.map(x => scTime(x) + ' ' + x.title).join(' / '))}">${H(L[0].all_day ? '' : kt(L[0].starts_at) + ' ')}${H(L[0].title)}${L.length > 1 ? ' 외 ' + (L.length - 1) : ''}</button>` : ''; }).join('')]);
+    ST.open.slice(0, 4).forEach(r => { const s = STAFF.find(x => x.k === r.staff) || {}; rows.push([r.title.length > 12 ? r.title.slice(0, 12) + '…' : r.title, (s.dept || s.role || r.staff) + ' ' + (s.name || ''), bar(idx(r.created_at), days.indexOf(today), (s.name || r.staff) + ' · 결정 대기', 'wait', `data-ap="${H(r.id)}" aria-pressed="${r.id === NT.ap}"`)]); });
+    SF.reqs.filter(q => kd(q.created_at) >= days[0]).slice(0, 3).forEach(q => { const s = STAFF.find(x => x.k === q.staff) || {}; rows.push([String(q.body || '').slice(0, 12) + (String(q.body || '').length > 12 ? '…' : ''), '맡긴 일 · ' + (s.name || q.staff), bar(idx(q.created_at), q.status === '완료' || q.status === '취소' ? idx(q.created_at) : days.indexOf(today), (s.name || q.staff) + ' · ' + q.status, q.status === '완료' ? 'done' : '', `data-staff="${H(q.staff)}"`)]); });
+    // 매장 지도
+    const risk = new Set(((R && R.riskStores) || []).map(x => x.name));
+    const all = typeof DATA !== 'undefined' && DATA && DATA.stores ? DATA.stores.filter(r => nKind(r) && (seg === '전체' || nKind(r) === seg)) : [];
+    const cnt = {ok: 0, g: 0, c: 0}; const cells = all.map((r, i) => { const c = r.status === '폐점' ? 'c' : risk.has(r.name) ? 'g' : 'ok'; cnt[c]++; return `<i class="${c}" style="--i:${i}" title="${H(r.name)}${c === 'c' ? ' · 폐점' : c === 'g' ? ' · 주의' : ''}"></i>`; }).join('');
+    const top = ((R && R.topStoresLastDay) || []).filter(x => seg === '전체' || x.type === seg).slice(0, 6);
+    const teams = (R && R.teams) || [], tmx = Math.max(...teams.map(m => m.mtdSales || 0), 1);
+    const r0 = 56, c0 = 2 * Math.PI * r0, tot = (d.mtdSales || 0) + (f.mtdSales || 0), fr = tot ? (f.mtdSales || 0) / tot : 0;
+    const dRatio = X.deliveryRatio != null ? X.deliveryRatio : null;
+    const act = SF.act.filter(x => x.phase !== '시작').slice(0, 8);
+    g.innerHTML = `
+      <section class="nt-w c12 nt-kpi" id="ntKpi">${kpi.map(([k, v, gr, s]) => `<div><dt>${H(k)}</dt><dd class="nt-num">${rollA(v)}${gr != null ? `<em class="${gr < 0 ? 'neg' : ''}">${H(pc(gr, true))}</em>` : ''}</dd>${s ? spark(s) : '<span class="nt-spark"></span>'}</div>`).join('')}</section>
+      <section class="nt-w c12"><h2>오늘 흐름 <span>매장에서 대표님까지 · 칸을 누르면 그 일로</span></h2><div class="nt-flow">${flow.map(([k, b, s, go], i) => `<button type="button" class="${i === 4 && ST.open.length ? 'hot' : ''}" style="--i:${i}" data-go="${go}"><small>${H(k)}</small><b>${H(b)}</b><span>${H(s)}</span></button>`).join('')}</div></section>
+      <section class="nt-w c5"><h2>월별 매출 <span>${H(seg)} · 지난 ${M.length}개월 (이번 달 제외)</span></h2>${M.length > 1 ? `<svg class="nt-line" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="${H(seg)} 월별 매출">${[.25, .5, .75].map(y => `<line x1="0" x2="600" y1="${170 * y}" y2="${170 * y}"/>`).join('')}<polyline points="${pts(M.map(x => x[1]), 600, 170)}"/></svg><p class="nt-axis">${M.map(x => `<span>${+x[0].slice(5)}월</span>`).join('')}</p>` : '<p class="nt-empty">매장 자료가 아직 없습니다</p>'}</section>
+      <section class="nt-w c4"><h2>매출 비중 <span>${H(mon)}${H(thru)}</span></h2><div class="nt-don"><svg viewBox="0 0 140 140" aria-label="가맹 ${Math.round(fr * 100)}% 직영 ${100 - Math.round(fr * 100)}%"><circle cx="70" cy="70" r="${r0}" class="d0"/><circle cx="70" cy="70" r="${r0}" class="d1" style="--c:${c0};--to:${c0 * (1 - fr)}" transform="rotate(-90 70 70)"/></svg><div><b>${H(won(tot).replace(/ \d.*$/, '').replace('원', ''))}</b><small>가맹 ${Math.round(fr * 100)} · 직영 ${100 - Math.round(fr * 100)}</small></div></div><p class="nt-leg"><span><i class="k1"></i>가맹</span><span><i class="k2"></i>직영</span></p></section>
+      <section class="nt-w c3 nt-big"><h2>${H(seg)} ${H(mon)} 매출</h2><span class="n nt-num">${rollA(won(X.mtdSales))}</span><span class="d">${H(pc(X.growthVsPrevMonth, true))} 전월 대비</span>
+        ${dRatio != null ? `<div class="nt-goal"><small>배송 비율 ${H(pc(dRatio))}</small><i><b style="--f:${Math.min(1, dRatio)}"></b></i></div>` : X.dailyAvgPerStore ? `<p class="nt-sub">점포당 일평균 ${H(won(X.dailyAvgPerStore))}</p>` : ''}</section>
+      <section class="nt-w c7"><h2>이번 주 <span>검은 띠가 결정 대기 · 누르면 결정 창에</span></h2><div class="nt-wkw"><div class="nt-wk" id="ntWeek" style="--now:${(days.indexOf(today) + .5) / 7}"><div class="h"></div>${days.map(ds => { const t = new Date(ds + 'T12:00:00+09:00'); return `<div class="h${ds === today ? ' t' : ''}">${t.getUTCMonth() + 1}.${t.getUTCDate()} ${'월화수목금토일'[(t.getUTCDay() + 6) % 7]}</div>`; }).join('')}
+        ${rows.map(([n, s, lane], i) => `<div class="n">${H(n)}<small>${H(s)}</small></div><div class="lane" style="--i:${i}">${lane}</div>`).join('')}<span class="now" aria-hidden="true"></span></div></div></section>
+      <section class="nt-w c5" id="ntAp"></section>
+      <section class="nt-w c7" id="ntSt"><h2>최근 하루 매출 상위 <span>${H(seg)}</span></h2>${top.length ? `<table class="nt-tb"><thead><tr><th>매장</th><th>구분</th><th class="r">매출</th></tr></thead><tbody>${top.map((x, i) => `<tr style="--i:${i}"><td>${H(x.name)}</td><td class="nt-s">${H(x.type)}</td><td class="r">${H(won(x.sales))}</td></tr>`).join('')}</tbody></table>` : '<p class="nt-empty">이 구분의 매장 자료가 없습니다</p>'}</section>
+      <section class="nt-w c5"><h2>담당 팀별 <span>${H(mon)} 누적</span></h2>${teams.length ? `<div class="nt-rg">${teams.map((m, i) => `<div style="--i:${i}"><span>${H(m.team)}</span><i><b style="--f:${(m.mtdSales || 0) / tmx}"></b></i><span>${H(won(m.mtdSales).replace(/만원$/, '만'))}</span></div>`).join('')}</div>` : '<p class="nt-empty">팀 자료가 없습니다</p>'}</section>
+      <section class="nt-w c7" id="ntMap"><h2>매장 ${all.length}곳 지금 상태 <span>한 칸이 한 매장</span></h2>${all.length ? `<div class="nt-map" aria-label="매장 상태">${cells}</div><p class="nt-leg"><span><i class="ok"></i>운영 ${cnt.ok}</span><span><i class="g"></i>주의 ${cnt.g}</span><span><i class="c"></i>폐점 ${cnt.c}</span></p>` : '<p class="nt-empty">매장 자료가 아직 없습니다</p>'}</section>
+      <section class="nt-w c5" id="ntLog"><h2><span class="nt-live"><i></i>직원 실시간 기록</span> <span>${SF.actErr ? '기록표 연결 전' : '최근 ' + act.length + '건'}</span></h2>${act.length ? `<ul class="nt-log">${act.map((x, i) => { const s = STAFF.find(y => y.k === x.staff) || {}; return `<li style="--i:${i}"><time>${H(kt(x.created_at))}</time><span><b>${H(s.name || x.staff)}</b> ${H(x.task || '')}${x.summary ? ' · ' + H(String(x.summary).slice(0, 60)) : ''}</span></li>`; }).join('')}</ul>` : '<p class="nt-empty">아직 기록이 없습니다</p>'}</section>`;
+    ntDecide();
+    g.querySelectorAll('[data-go]').forEach(b => b.onclick = () => ntGo(b.dataset.go));
+    g.querySelectorAll('#ntWeek [data-ap]').forEach(b => b.onclick = () => { NT.ap = b.dataset.ap; ntDecide(); ntWeekSel(); const w = $('#ntAp'); w.classList.remove('pop'); void w.offsetWidth; w.classList.add('pop'); });
+    g.querySelectorAll('#ntWeek [data-staff]').forEach(b => b.onclick = () => openStaff(b.dataset.staff));
+    window.CAL_EXTRA.bind(g);
+    ntReveal();
+  }
+  async function renderNote(){
+    const g = $('#ntGrid'); if (!g) return;
+    if (!g.innerHTML) g.innerHTML = Array.from({length: 6}, (_, i) => `<div class="nt-w nt-skel ${i ? 'c4' : 'c12'}"><i></i><i></i><i></i></div>`).join('');   // M02·M03
+    if (ST.err) { g.innerHTML = `<div class="nt-w c12 nt-err in" role="alert"><b>내 ERP를 불러오지 못했습니다</b><p>인터넷 연결을 확인한 뒤 새로고침해 주세요. 이미 누른 승인은 저장돼 있습니다.</p><p class="nt-s">${H(ST.err)}</p></div>`; return; }
+    const top = ST.briefs[0];
+    if (top && (!NT.latest || NT.latest.date !== top.date || NT.latest.created_at !== top.created_at)) {
+      const {data} = await SBC.from('ai_briefs').select('date, created_at, body, facts').eq('date', top.date).maybeSingle();
+      if (data) { const R = data.facts && data.facts.report && (data.facts.report.direct || data.facts.report.franchise) ? data.facts.report : null; NT.latest = {...data, R, P: parseBrief(data.body)}; }
+    }
+    try { await loadStaff(); } catch (e) {}
+    const R = NT.latest && NT.latest.R, mon = R && R.month ? +String(R.month).slice(5) + '월' : '이번 달';
+    const h1 = `${mon} 매출, 어디서 늘었을까`;
+    if ($('#ntH1').dataset.t !== h1) { $('#ntH1').dataset.t = h1; $('#ntH1').innerHTML = h1.split(' ').map((w, i) => `<span class="wd"><span style="--i:${i}">${w === '어디서' ? `<em>${H(w)}</em>` : H(w)}</span></span>`).join(' '); }   // M42
+    const nd = new Date(), dl = `${nd.getMonth() + 1}월 ${nd.getDate()}일 ${'일월화수목금토'[nd.getDay()]}요일`;
+    $('#ntLede').textContent = `${dl} · 울트론에게 묻거나, 아래 거르개를 바꿔 직접 뒤져 보세요`;
+    $('#ntAt').textContent = new Date().toTimeString().slice(0, 5) + ' 갱신';
+    ntChips(); ntGrid();
   }
 
   DR.tab({id: 'ai', label: '내 ERP', render,
@@ -257,7 +418,10 @@ with (APP) {
       members: [{name: '이름', role: '화면 시안', look: 'palette'}, {name: '빈틈', role: '화면 검수', look: 'eye'}]},
     {k: '정산', ex: '', name: '맞춤', role: '정산', next: '2단계 예정'},
   ];
-  const TONE = {'비서실장': '#e3120b', '취합': '#2e6f8e', '발주': '#c27a12', '검수': '#5b4a9e', '디자인': '#2f7d5b'};
+  // 내 ERP 앱은 흑백(대표이사 지시 2026-12-17): 부서 색 대신 검정에서 회색까지 단계로 나눈다
+  const TONE = document.documentElement.dataset.app === 'erp'
+    ? {'비서실장': '#111111', '취합': '#3a3a3a', '발주': '#5c5c5c', '검수': '#7a7a7a', '디자인': '#2a2a2a'}
+    : {'비서실장': '#e3120b', '취합': '#2e6f8e', '발주': '#c27a12', '검수': '#5b4a9e', '디자인': '#2f7d5b'};
   // 캐릭터: 둥근 네모 얼굴 + 직원마다 다른 소품. 일하는 중이면 눈이 화면을 보고 몸이 살짝 흔들린다.
   function face(look, tone, size){
     const acc = {
