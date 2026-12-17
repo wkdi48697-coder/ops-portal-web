@@ -97,12 +97,87 @@ with (APP) {
   // 메뉴 순서: 대시보드 바로 다음
   const dash = document.querySelector('#tabs [data-tab="dash"]'); if (dash) dash.after(btn);
 
+  /* ---------- 대시보드 'AI 직원 현황' 카드 ----------
+     ai_activity(작업 기록)의 직원별 마지막 줄 + 승인 대기 + 마지막 브리핑. 1분마다 새로 받는다. */
+  const STAFF = [
+    {k: '비서실장', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑'},
+    {k: '발주', name: '채움', role: '발주', next: '매주 월 10:30 미발주 점검'},
+    {k: '취합', name: '모아', role: '취합', next: '격주 월 11:00 학습 업데이트'},
+    {k: '검수', name: '꼼꼼', role: '검수', next: '다른 직원 작업 뒤 수치 검수'},
+    {k: '정산', name: '맞춤', role: '정산', next: '2단계 예정'},
+  ];
+  const SF = {at: 0, act: [], actErr: '', open: [], lastReq: {}, brief: null, busy: null};
+  const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
+  async function loadStaff(force){
+    if (!force && Date.now() - SF.at < 6e4) return;
+    if (SF.busy) return SF.busy;
+    SF.busy = (async () => {
+      const [a, o, r, b] = await Promise.all([
+        SBC.from('ai_activity').select('staff, task, phase, summary, output, run_id, created_at').order('created_at', {ascending: false}).limit(300),
+        SBC.from('ai_approvals').select('id, staff').eq('status', '대기'),
+        SBC.from('ai_approvals').select('staff, title, created_at').order('created_at', {ascending: false}).limit(100),
+        SBC.from('ai_briefs').select('date, created_at').order('date', {ascending: false}).limit(1)]);
+      SF.actErr = a.error ? a.error.message : ''; SF.act = a.data || [];
+      SF.open = o.data || []; SF.lastReq = {};
+      (r.data || []).forEach(x => { if (!SF.lastReq[x.staff]) SF.lastReq[x.staff] = x; });
+      SF.brief = (b.data || [])[0] || null; SF.at = Date.now();
+    })().finally(() => { SF.busy = null; });
+    return SF.busy;
+  }
+  function staffState(st){
+    const rows = SF.act.filter(x => x.staff === st.k), last = rows[0];
+    const done = rows.find(x => x.phase !== '시작');
+    if (!last) {   // 작업 기록이 아직 없을 때: 브리핑·승인 요청으로 마지막 결과만
+      if (st.k === '비서실장' && SF.brief) return {cls: 'idle', state: '쉬는 중', task: '아침 브리핑', when: SF.brief.created_at, sum: `${SF.brief.date} 브리핑을 저장했습니다.`, out: {brief: SF.brief.date}};
+      const q = SF.lastReq[st.k];
+      if (q) return {cls: 'idle', state: '쉬는 중', task: '승인 요청', when: q.created_at, sum: q.title, out: {}};
+      return {cls: st.k === '정산' ? 'off' : 'none', state: st.k === '정산' ? '준비 중' : '기록 없음', task: '', when: null, sum: '', out: {}};
+    }
+    if (last.phase === '시작') {
+      const old = Date.now() - new Date(last.created_at) > 2 * 36e5;
+      return {cls: old ? 'warn' : 'run', state: old ? '응답 없음' : '진행 중', task: last.task, when: last.created_at, sum: last.summary || '', out: {}, prev: done};
+    }
+    return {cls: last.phase === '실패' ? 'bad' : 'idle', state: last.phase === '실패' ? '실패' : '쉬는 중', task: last.task, when: last.created_at, sum: last.summary || '', out: last.output || {}};
+  }
+  const outHtml = (o, st) => {
+    const bits = [];
+    if (o.brief) bits.push(`<button type="button" class="ghost ai-go" data-go="ai">${H(String(o.brief).slice(5).replace('-', '.'))} 브리핑 보기</button>`);
+    const n = Array.isArray(o.approvals) ? o.approvals.length : 0;
+    if (n) bits.push(`<button type="button" class="ghost ai-go" data-go="ai">승인 요청 ${n}건</button>`);
+    if (o.count != null && !n) bits.push(`<span class="hint">${H(o.count)}건 확인</span>`);
+    const wait = SF.open.filter(x => x.staff === st.k).length;
+    if (wait) bits.push(`<button type="button" class="ai-go ai-wait" data-go="ai">승인 대기 ${wait}건</button>`);
+    return bits.join('');
+  };
+  async function renderStaff(){
+    const dash = $('#tab-dash'); if (!dash || !ME || !ME.perms.has('ai.ceo')) return;
+    let box = $('#aiStaff');
+    if (!box) { dash.insertAdjacentHTML('afterbegin', '<div class="card ai-staff" id="aiStaff" aria-live="polite"></div>'); box = $('#aiStaff'); }
+    await loadStaff();
+    const cards = STAFF.map(st => {
+      const S = staffState(st);
+      return `<div class="ai-sc s-${S.cls}">
+        <div class="ai-sc-h"><b>${H(st.name)}</b><small>${H(st.role)}</small><span class="ai-sc-st">${H(S.state)}</span></div>
+        <div class="ai-sc-t">${S.task ? H(S.task) : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}${S.when ? ` <small>${H(ago(S.when))}</small>` : ''}</div>
+        ${S.sum ? `<p class="ai-sc-s">${H(S.sum)}</p>` : ''}
+        ${S.prev ? `<p class="ai-sc-s hint">직전: ${H(S.prev.task)} ${H(S.prev.phase)} · ${H(ago(S.prev.created_at))}</p>` : ''}
+        <div class="ai-sc-o">${outHtml(S.out, st)}</div>
+        <small class="ai-sc-n">${H(st.next)}</small>
+      </div>`;
+    }).join('');
+    box.innerHTML = `<div class="card-h"><h3>AI 직원 현황</h3><span class="hint">${SF.actErr ? '작업 기록표 연결 전: 브리핑·승인 요청 기록만 보여 줍니다' : SF.at ? '갱신 ' + new Date(SF.at).toTimeString().slice(0, 5) : ''}</span></div><div class="ai-sc-row">${cards}</div>`;
+    box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => DR.go(b.dataset.go));
+  }
+  const prevRender = window.DR_RENDER;
+  window.DR_RENDER = () => { if (prevRender) prevRender(); if (APP.tab === 'dash') renderStaff().catch(e => console.error(e)); };
+  setInterval(() => { if (APP.tab === 'dash' && ME && ME.perms.has('ai.ceo') && !document.hidden) { SF.at = 0; renderStaff().catch(() => {}); } }, 6e4);
+
   // 로그인 뒤 대표이사인지 한 번 확인해 메뉴를 켠다 (함수가 아직 없거나 대표이사가 아니면 계속 숨김)
   let tries = 0;
   const check = setInterval(async () => {
     if (!ME || !ORG) { if (++tries > 240) clearInterval(check); return; }
     clearInterval(check);
-    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); renderAll(); } } catch (e) {}
+    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); renderAll(); if (APP.tab === 'dash') renderStaff().catch(() => {}); } } catch (e) {}
   }, 500);
 })();
 }

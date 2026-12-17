@@ -14,3 +14,22 @@
 .ai-act input{flex:1;min-width:0}
 .ai-st{font-weight:600}.ai-st.st-yes{color:var(--good)}.ai-st.st-no{color:var(--crit)}
 #aiBrief{min-height:120px}
+/* 대시보드 AI 직원 현황 */
+.ai-staff{margin-bottom:var(--gap)}
+.ai-sc-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:8px}
+@media(max-width:1100px){.ai-sc-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.ai-sc-row{grid-template-columns:1fr}}
+.ai-sc{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);display:flex;flex-direction:column;gap:4px;min-width:0}
+.ai-sc-h{display:flex;align-items:baseline;gap:6px}
+.ai-sc-h small{color:var(--ink3)}
+.ai-sc-st{margin-left:auto;font-size:12px;font-weight:600;color:var(--ink2)}
+.ai-sc-t{font-weight:600;font-size:14px}.ai-sc-t small{font-weight:400;color:var(--ink3)}
+.ai-sc-s{margin:0;font-size:13px;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ai-sc-o{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.ai-go{font-size:12px;padding:3px 8px}
+.ai-wait{background:var(--warnbg);color:var(--warn);border:1px solid transparent;font-weight:600}
+.ai-sc-n{color:var(--ink3);margin-top:auto;padding-top:4px}
+.ai-sc.s-run{border-left-color:var(--good)}.ai-sc.s-run .ai-sc-st{color:var(--good)}
+.ai-sc.s-bad{border-left-color:var(--crit)}.ai-sc.s-bad .ai-sc-st{color:var(--crit)}
+.ai-sc.s-warn{border-left-color:var(--warn)}.ai-sc.s-warn .ai-sc-st{color:var(--warn)}
+.ai-sc.s-off,.ai-sc.s-none{opacity:.75}
