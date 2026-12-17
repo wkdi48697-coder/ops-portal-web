@@ -66,3 +66,9 @@
 .ai-sl-k b{display:block;font-size:17px}
 .ai-sl-k small{color:var(--ink2,inherit)}
 .ai-sl-d.today .ai-sl-k b{color:var(--brand,#2f5bff)}
+/* 내 ERP 전용 앱 (?app=erp): 메뉴줄·AI 비서·되돌리기는 숨기고 내 ERP 화면만 넓게 */
+[data-app=erp] #side,[data-app=erp] #aiFab,[data-app=erp] #aiPanel,[data-app=erp] #undo,[data-app=erp] #navBack,[data-app=erp] #saveState{display:none!important}
+[data-app=erp] .page{padding-left:0}
+[data-app=erp] main{max-width:1180px;margin:0 auto}
+[data-app=erp] .topbar h1{visibility:hidden}
+.erp-deny{max-width:520px;margin:48px auto;padding:24px}

@@ -288,11 +288,26 @@ with (APP) {
   setInterval(() => { if (ME && ME.perms.has('ai.ceo') && !document.hidden) refreshSched(); }, 6e4);
 
   // 로그인 뒤 대표이사인지 한 번 확인해 메뉴를 켠다 (함수가 아직 없거나 대표이사가 아니면 계속 숨김)
-  let tries = 0;
+  // 로그인 화면에 오래 머물러도 놓치지 않게, 로그인할 때까지 계속 기다린다
+  const ERP = document.documentElement.dataset.app === 'erp';
+  const erpOnly = () => { if (location.hash.slice(1).split('/')[0] !== 'ai') location.hash = 'ai'; };
   const check = setInterval(async () => {
-    if (!ME || !ORG) { if (++tries > 240) clearInterval(check); return; }
+    if (!ME || !ORG) return;
     clearInterval(check);
-    try { if (await rpc('ai_is_ceo', {}) === true) { ME.perms.add('ai.ceo'); await load(); await refreshSched(); renderAll(); const old = $('#tab-dash #aiStaff'); if (old) old.remove(); } } catch (e) {}
+    let ceo = false;
+    try { ceo = await rpc('ai_is_ceo', {}) === true; } catch (e) {}
+    if (ceo) { ME.perms.add('ai.ceo'); await load(); await refreshSched(); renderAll(); const old = $('#tab-dash #aiStaff'); if (old) old.remove(); }
+    if (!ERP) return;
+    // 내 ERP 전용 앱: 다른 화면으로 가지 않게 늘 내 ERP에 둔다
+    if (ceo) { addEventListener('hashchange', erpOnly); erpOnly(); return; }
+    document.querySelector('main').innerHTML = `<div class="card erp-deny"><h3>대표이사 계정만 쓸 수 있습니다</h3><p class="hint">내 ERP는 대표이사 전용입니다. 다른 계정은 운영 포털을 쓰세요.</p><p><a href="./">운영 포털로 가기</a></p></div>`;
   }, 500);
+  if (ERP) {
+    const t = document.getElementById('appleTitle'); if (t) t.content = '내 ERP';
+    const b = document.querySelector('#topbar .brand b'), s = document.querySelector('#topbar .brand small');
+    if (b) b.textContent = '내 ERP'; if (s) s.textContent = 'AI 직원 · 대표이사 전용';
+    const lt = document.getElementById('loginTitle'), ld = document.getElementById('loginDesc');
+    if (lt) lt.textContent = '내 ERP'; if (ld) ld.textContent = '대표이사 계정으로 로그인하세요. 운영 포털과 같은 아이디입니다.';
+  }
 })();
 }

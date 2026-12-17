@@ -28,7 +28,7 @@
 
   /* ---------- 화면 제목 · 메뉴 ---------- */
   let quiet = false;   // 색만 바꿔 다시 그릴 때는 움직임 없음
-  const setTitle = (show) => { const b = $('#tabs button.on'); if (!b) return; const t = b.textContent.trim(); document.title = `${t} · 운영본부 포털`;
+  const setTitle = (show) => { const b = $('#tabs button.on'); if (!b) return; const t = b.textContent.trim(); document.title = document.documentElement.dataset.app === 'erp' ? '내 ERP' : `${t} · 운영본부 포털`;
     if (title.dataset.t === t) return; title.dataset.t = t;
     if (!show || reduce.matches) { title.textContent = t; return; }
     title.innerHTML = `<span class="lab-sr" style="${SR}">${t}</span>` + t.split(/(\s+)/).map((w, i) => /^\s+$/.test(w) ? w : `<span class="lw" aria-hidden="true" style="display:inline-block;overflow:hidden;vertical-align:bottom"><span style="display:inline-block;animation-delay:${i * 40}ms">${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></span>`).join(''); };
