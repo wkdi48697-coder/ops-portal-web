@@ -290,7 +290,8 @@ with (APP) {
   // 로그인 뒤 대표이사인지 한 번 확인해 메뉴를 켠다 (함수가 아직 없거나 대표이사가 아니면 계속 숨김)
   // 로그인 화면에 오래 머물러도 놓치지 않게, 로그인할 때까지 계속 기다린다
   const ERP = document.documentElement.dataset.app === 'erp';
-  const erpOnly = () => { if (location.hash.slice(1).split('/')[0] !== 'ai') location.hash = 'ai'; };
+  // 주소가 이미 #ai 여도 메뉴가 켜지기 전에 대시보드가 먼저 그려졌을 수 있어, 켜진 화면을 보고 내 ERP를 직접 누른다
+  const erpOnly = () => { const on = document.querySelector('#tabs button.on'); if (!on || on.dataset.tab !== 'ai' || location.hash.slice(1).split('/')[0] !== 'ai') DR.go('ai'); };
   const check = setInterval(async () => {
     if (!ME || !ORG) return;
     clearInterval(check);
