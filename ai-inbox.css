@@ -210,7 +210,7 @@ html[data-theme="dark"] .og{--np-ink:#eef2f4;--np-sub:#a9b6bd;--np-red:#ff5a4f;-
 .og-kpi b{display:block;font-size:12px;color:var(--np-sub);font-weight:600}
 .og-kpi strong{display:block;font-family:"Noto Serif KR",Georgia,serif;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
 .og-kpi small{color:var(--np-sub);font-size:12px}
-/* 한결 */
+/* 울트론 */
 .og-chief{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center;max-width:520px;margin:26px auto 0;padding:14px 18px;border-top:3px solid var(--tone);background:var(--np-panel);cursor:pointer;transition:transform .35s var(--sp),box-shadow .35s var(--eo)}
 .og-chief .ch{grid-row:span 3}
 .og-chief .og-task,.og-chief .og-flags{grid-column:2}

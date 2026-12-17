@@ -29,7 +29,7 @@ with (APP) {
     if (ln) ln.textContent = ST.open.length ? `내 ERP 열기 (승인 ${ST.open.length})` : '내 ERP 열기';
   }
 
-  /* 아침 브리핑: 신문 1면처럼. 본문은 한결이 쓴 글([결론]·[승인 대기]·[제안]·출처)을 나눠 칸에 앉힌다. */
+  /* 아침 브리핑: 신문 1면처럼. 본문은 울트론이 쓴 글([결론]·[승인 대기]·[제안]·출처)을 나눠 칸에 앉힌다. */
   const parseBrief = body => {
     const P = {intro: [], sec: {}, src: ''};
     let cur = null;
@@ -113,11 +113,11 @@ with (APP) {
     if (ST.brief !== d) return;
     $('#npDate').textContent = dLabel(d);
     if (error || !data) { $('#npStamp').textContent = ''; el.innerHTML = `<p class="hint np-pad">${H(error ? error.message : '이 날짜 브리핑이 없습니다')}</p>`; return; }
-    $('#npStamp').textContent = `${new Date(data.created_at).toLocaleString('sv', {timeZone: 'Asia/Seoul'}).slice(5, 16).replace('-', '.')} 작성 · 비서실장 한결`;
+    $('#npStamp').textContent = `${new Date(data.created_at).toLocaleString('sv', {timeZone: 'Asia/Seoul'}).slice(5, 16).replace('-', '.')} 작성 · 비서실장 울트론`;
     // 머리글의 경위 설명은 싣지 않는다. 수집이 멈춰 '오늘 숫자 아님'일 때만 한 줄 경고로.
     const R = data.facts && data.facts.report && (data.facts.report.direct || data.facts.report.franchise) ? data.facts.report : null;
     CUR_R = R;
-    const P = parseBrief(data.body), stale = (P.intro.find(x => /오늘 숫자 아님/.test(x)) || '').slice(0, 80), concl = items(P.sec['결론']), prop = items(P.sec['한결의 제안'] || P.sec['제안']);
+    const P = parseBrief(data.body), stale = (P.intro.find(x => /오늘 숫자 아님/.test(x)) || '').slice(0, 80), concl = items(P.sec['결론']), prop = items(P.sec['울트론의 제안'] || P.sec['한결의 제안'] || P.sec['제안']);
     const day = scDay(d), first = day.find(r => !r.all_day) || day[0];
     // 이날 하루 (8–20시)
     const S0 = 8, E0 = 20, pct = h => Math.max(0, Math.min(100, (h - S0) / (E0 - S0) * 100));
@@ -130,7 +130,7 @@ with (APP) {
     const nowH = hh(new Date()); if (kd(new Date()) === d && nowH >= S0 && nowH <= E0) line += `<div class="now" style="left:${pct(nowH)}%"><i>지금</i></div>`;
     // 다가오는 날 (브리핑 날 다음부터 2주, 5건)
     const ahead = []; for (let i = 1; i <= 14 && ahead.length < 5; i++) { const ds = kd(new Date(new Date(d + 'T12:00:00+09:00').getTime() + i * 864e5)); scDay(ds).forEach(r => { if (ahead.length < 5 && kd(r.starts_at) === ds) ahead.push([ds, r]); }); }
-    const other = Object.keys(P.sec).filter(k => !['결론', '한결의 제안', '제안', '직원 보고', '오늘 일정'].includes(k));
+    const other = Object.keys(P.sec).filter(k => !['결론', '한결의 제안', '울트론의 제안', '제안', '직원 보고', '오늘 일정'].includes(k));
     const staffRep = items(P.sec['직원 보고']).map(x => { const m = /^(\S+)\s*·\s*(.+)$/.exec(x); return m ? npRow(m[1], m[2], /이상 없음/.test(m[2])) : npRow('직원', x); });
     const right = [...prop.map((x, i) => npRow('제안 ' + (i + 1), x)), ...other.flatMap(k => items(P.sec[k]).map(x => npRow(k, x, /없음/.test(x))))];
     el.innerHTML = `<div class="np-lead">
@@ -203,7 +203,7 @@ with (APP) {
         <div id="aiBrief"></div></div>
       <div id="aiStaffSlot"></div>
       <div class="card npcal"><div class="npcal-h"><div><span class="np-tab">내 일정</span><p class="np-date" id="npCalTitle"></p></div>
-        <div class="npcal-nav"><button type="button" class="ghost" id="npPrev" title="지난달">이전</button><button type="button" class="ghost" id="npToday">오늘</button><button type="button" class="ghost" id="npNext" title="다음달">다음</button><button type="button" id="aiSchedAdd">한결에게 일정 맡기기</button></div></div>
+        <div class="npcal-nav"><button type="button" class="ghost" id="npPrev" title="지난달">이전</button><button type="button" class="ghost" id="npToday">오늘</button><button type="button" class="ghost" id="npNext" title="다음달">다음</button><button type="button" id="aiSchedAdd">울트론에게 일정 맡기기</button></div></div>
         <div id="aiSchedList"></div></div>
       <div class="card np ap" id="aiApCard"><span class="np-tab">승인함</span>
         <header class="ap-head"><h2 class="ap-h1" id="aiOpenN">승인 대기</h2><div class="ap-meta"><span id="aiOpenAt"></span><button type="button" class="ghost" id="aiReload">새로고침</button></div></header>
@@ -228,7 +228,7 @@ with (APP) {
       el.querySelectorAll('[data-do]').forEach(b => b.onclick = () => decide(r, b.dataset.do, el.querySelector('[data-memo]').value.trim()));
     });
     $('#aiDates').innerHTML = ST.briefs.map(b => `<option value="${H(b.date)}"${b.date === ST.brief ? ' selected' : ''}>${H(b.date)}</option>`).join('') || '<option>브리핑 없음</option>';
-    if (ST.brief) showBrief(ST.brief); else $('#aiBrief').innerHTML = '<p class="hint">아직 브리핑이 없습니다. 매일 10시에 비서실장 한결이 씁니다.</p>';
+    if (ST.brief) showBrief(ST.brief); else $('#aiBrief').innerHTML = '<p class="hint">아직 브리핑이 없습니다. 매일 10시에 비서실장 울트론이 씁니다.</p>';
     renderStaff().catch(e => console.error(e)); renderSchedList();
     $('#aiDone').innerHTML = ST.done.length ? `<thead><tr><th class="l">처리</th><th class="l">구분</th><th class="l">건</th><th class="l">결과</th><th class="l">메모</th></tr></thead><tbody>${ST.done.map(r => `<tr><td class="l">${H(when(r.decided_at))}</td><td class="l">${H(kindName(r.kind))}</td><td class="l">${H(r.title)}</td><td class="l"><span class="ai-st st-${r.status === '반려' ? 'no' : 'yes'}">${H(r.status)}</span></td><td class="l hint">${H(r.memo || '')}</td></tr>`).join('')}</tbody>` : '<tbody><tr><td class="l hint">아직 처리한 건이 없습니다.</td></tr></tbody>';
   }
@@ -246,7 +246,7 @@ with (APP) {
   /* ---------- 대시보드 'AI 직원 현황' 카드 ----------
      ai_activity(작업 기록)의 직원별 마지막 줄 + 승인 대기 + 마지막 브리핑. 1분마다 새로 받는다. */
   const STAFF = [
-    {k: '비서실장', ex: '내일 오후 2시 강동구청점 방문 일정 잡아 줘', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑', look: 'tie'},
+    {k: '비서실장', ex: '내일 오후 2시 강동구청점 방문 일정 잡아 줘', name: '울트론', role: '비서실장', next: '매일 10:00 아침 브리핑', look: 'tie'},
     {k: '취합', ex: '어제 매출이 빠진 매장 찾아 줘', name: '모아', role: '취합부장', dept: '취합부', next: '매일 아침 수집·연결 점검', look: 'headset',
       members: [{name: '살핌', role: '수집 점검', look: 'scope'}, {name: '이음', role: '매장 연결', look: 'link'}, {name: '찾음', role: '문서 검색', look: 'book'}, {name: '배움', role: '학습', look: 'cap'}]},
     {k: '발주', ex: '이번 주 가맹점 미발주 매장 다시 봐 줘', name: '채움', role: '발주부장', dept: '발주부', next: '매일 아침 공백·요청 점검', look: 'helmet',
@@ -367,9 +367,9 @@ with (APP) {
     };
     box.innerHTML = `<div class="og-top"><div><span class="np-tab">AI 직원</span><p class="np-date">세 부서, ${people}명이 일합니다</p></div>
         <div class="og-kpi"><div><b>지금 일하는 중</b><strong>${work}명</strong></div><div><b>승인 대기</b><strong>${SF.open.length}건</strong></div><div><b>맡긴 일</b><strong>${SF.reqs.filter(x => ['대기', '진행 중'].includes(x.status)).length}건</strong></div><small>${SF.actErr ? '작업 기록표 연결 전' : SF.at ? '갱신 ' + new Date(SF.at).toTimeString().slice(0, 5) : ''}</small></div></div>
-      <div class="og-chief${first ? ' og-in' : ''} s-${CS.cls}" role="button" tabindex="0" data-staff="비서실장" style="--tone:${TONE['비서실장']}" aria-label="한결 자세히 보기·업무 맡기기">
+      <div class="og-chief${first ? ' og-in' : ''} s-${CS.cls}" role="button" tabindex="0" data-staff="비서실장" style="--tone:${TONE['비서실장']}" aria-label="울트론 자세히 보기·업무 맡기기">
         ${face(chief.look, TONE['비서실장'], 72)}
-        <div class="og-who"><b>한결</b><small>비서실장 · 대표님께 보고</small>${stLine(CS)}</div>
+        <div class="og-who"><b>울트론</b><small>비서실장 · 대표님께 보고</small>${stLine(CS)}</div>
         <p class="og-task">${CS.task ? H(CS.task) : ''}${CS.when ? ` <small>${H(ago(CS.when))}</small>` : ''}</p>
         ${CS.out && CS.out.brief ? `<p class="og-flags"><button type="button" class="og-flag" data-go="ai">${H(String(CS.out.brief).slice(5).replace('-', '.'))} 브리핑 보기</button></p>` : ''}
       </div>
@@ -381,10 +381,10 @@ with (APP) {
   }
 
   /* ---------- 직원 상세 창: 지금 하는 일 · 최근 작업 · 맡긴 일 · 업무 맡기기 ----------
-     맡기기·취소는 portal_ai_request / portal_ai_request_cancel (대표이사만). 한결이 평일 9–18시 1분마다 확인한다(예약 작업).
-     한결(비서실장)에게 맡긴 일은 서버 함수 hangyeol-instant 도 부른다. 키가 없으면 '대기'로 남아 예약 작업이 처리한다. */
+     맡기기·취소는 portal_ai_request / portal_ai_request_cancel (대표이사만). 울트론이 평일 9–18시 1분마다 확인한다(예약 작업).
+     울트론(비서실장)에게 맡긴 일은 서버 함수 hangyeol-instant 도 부른다. 키가 없으면 '대기'로 남아 예약 작업이 처리한다. */
   const REQ_CLS = {'대기': 'wait', '진행 중': 'run', '완료': 'ok', '실패': 'bad', '취소': 'off'};
-  const BUSY = new Set();   // 한결 즉시 처리 함수를 기다리는 업무 id (그동안 취소 단추를 숨긴다)
+  const BUSY = new Set();   // 울트론 즉시 처리 함수를 기다리는 업무 id (그동안 취소 단추를 숨긴다)
   const nextCheck = () => {
     const d = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Seoul'})), h = d.getHours(), wd = d.getDay();
     if (wd >= 1 && wd <= 5 && h < 19) return h < 9 ? '오늘 09시에' : '1분 안에';
@@ -401,10 +401,10 @@ with (APP) {
       <section><h4>지금</h4><p>${S.task ? `<b>${H(S.task)}</b>${S.when ? ` <small class="hint">${H(ago(S.when))}</small>` : ''}` : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}</p>${S.sum ? `<p class="hint">${H(S.sum)}</p>` : ''}
         <div class="ai-sc-o">${outHtml(S.out, st)}</div><p class="hint">${H(st.next)}</p></section>
       <section><h4>업무 맡기기</h4>${can ? `<textarea id="sdBody" rows="3" maxlength="2000" placeholder="예: ${H(st.ex)}"></textarea>
-        <p class="hint">${k === '비서실장' ? `${H(nextCheck())} 한결이 확인해 처리합니다(평일 9–18시, 1분마다 확인).` : `${H(nextCheck())} 한결이 확인해 ${H(st.name)}에게 맡깁니다(평일 9–18시, 1분마다 확인).`} 발주 전송·상신처럼 승인이 필요한 일은 승인 요청으로 돌아옵니다.</p>
+        <p class="hint">${k === '비서실장' ? `${H(nextCheck())} 울트론이 확인해 처리합니다(평일 9–18시, 1분마다 확인).` : `${H(nextCheck())} 울트론이 확인해 ${H(st.name)}에게 맡깁니다(평일 9–18시, 1분마다 확인).`} 발주 전송·상신처럼 승인이 필요한 일은 승인 요청으로 돌아옵니다.</p>
         <div class="ai-act"><span></span><button type="button" id="sdSend">맡기기</button></div>`
         : `<p class="hint">${k === '정산' ? '정산 직원은 2단계에 생깁니다.' : '업무함이 아직 연결되지 않았습니다.'}</p>`}</section>
-      <section><h4>맡긴 일 <span class="hint">${reqs.length}건</span></h4>${reqs.length ? `<div class="ai-sd-list">${reqs.map(r => `<div class="ai-sd-req r-${REQ_CLS[r.status] || 'off'}"><div><span class="ai-sd-tag">${BUSY.has(r.id) && r.status === '대기' ? '한결이 처리 중' : H(r.status)}</span> <small class="hint">${H(ago(r.created_at))}</small>${r.status === '대기' && !BUSY.has(r.id) ? ` <button type="button" class="ghost ai-sd-cancel" data-cancel="${H(r.id)}">취소</button>` : ''}</div><p>${H(r.body)}</p>${r.result ? `<p class="ai-sd-res">${H(r.result)}</p>` : ''}</div>`).join('')}</div>` : '<p class="hint">맡긴 일이 없습니다</p>'}</section>
+      <section><h4>맡긴 일 <span class="hint">${reqs.length}건</span></h4>${reqs.length ? `<div class="ai-sd-list">${reqs.map(r => `<div class="ai-sd-req r-${REQ_CLS[r.status] || 'off'}"><div><span class="ai-sd-tag">${BUSY.has(r.id) && r.status === '대기' ? '울트론이 처리 중' : H(r.status)}</span> <small class="hint">${H(ago(r.created_at))}</small>${r.status === '대기' && !BUSY.has(r.id) ? ` <button type="button" class="ghost ai-sd-cancel" data-cancel="${H(r.id)}">취소</button>` : ''}</div><p>${H(r.body)}</p>${r.result ? `<p class="ai-sd-res">${H(r.result)}</p>` : ''}</div>`).join('')}</div>` : '<p class="hint">맡긴 일이 없습니다</p>'}</section>
       <section><h4>최근 작업 기록 <span class="hint">${rows.length}건</span></h4>${rows.length ? `<table class="ai-sd-tb"><tbody>${rows.map(x => `<tr><td>${H(new Date(x.created_at).toLocaleString('sv', {timeZone: 'Asia/Seoul'}).slice(5, 16))}</td><td>${H(x.task)}</td><td class="p-${x.phase === '실패' ? 'bad' : x.phase === '시작' ? 'run' : 'ok'}">${H(x.phase)}</td><td>${H(x.summary || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">기록이 없습니다</p>'}</section>
     </div>
     <div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
@@ -420,8 +420,8 @@ with (APP) {
       // 창을 닫았거나 다른 직원 창으로 바꿨으면 다시 열지 않는다
       const refresh = async () => { SF.at = 0; await loadStaff(true); if ($('#dlg').open && fm.dataset.staff === k) openStaff(k); renderStaff().catch(() => {}); };
       if (k !== '비서실장' || !id) { toast(`${st.name}에게 맡겼습니다. ${nextCheck()} 시작합니다.`); await refresh(); return; }
-      // 한결: 즉시 처리 함수(hangyeol-instant). 키가 없거나 바로 할 수 없는 일이면 '대기'로 남아 1분마다 도는 예약 작업이 처리한다.
-      BUSY.add(id); toast('한결이 처리 중입니다'); await refresh();
+      // 울트론: 즉시 처리 함수(hangyeol-instant). 키가 없거나 바로 할 수 없는 일이면 '대기'로 남아 1분마다 도는 예약 작업이 처리한다.
+      BUSY.add(id); toast('울트론이 처리 중입니다'); await refresh();
       let r;
       try { r = await callFn('hangyeol-instant', {id}); } catch (e) { r = {handled: false}; }
       BUSY.delete(id);
@@ -429,10 +429,10 @@ with (APP) {
       // 함수가 오류로 끝나도(502) 업무가 이미 실패로 바뀌었을 수 있으니 다시 읽은 상태를 따른다
       const now = (SF.reqs.find(x => x.id === id) || {}).status || (r && r.status) || '대기';
       const res = (r && r.result) || (SF.reqs.find(x => x.id === id) || {}).result || '';
-      if (now === '완료') toast(res || '한결이 처리했습니다');
-      else if (now === '실패') toast('한결이 처리하지 못했습니다' + (res ? ': ' + res : ''));
-      else if (now === '대기') toast(`한결에게 맡겼습니다. ${nextCheck()} 처리합니다.`);
-      else toast('한결이 처리 중입니다. 결과는 맡긴 일 목록에 나옵니다.');
+      if (now === '완료') toast(res || '울트론이 처리했습니다');
+      else if (now === '실패') toast('울트론이 처리하지 못했습니다' + (res ? ': ' + res : ''));
+      else if (now === '대기') toast(`울트론에게 맡겼습니다. ${nextCheck()} 처리합니다.`);
+      else toast('울트론이 처리 중입니다. 결과는 맡긴 일 목록에 나옵니다.');
       if (now === '완료') refreshSched();
     };
     fm.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
@@ -447,7 +447,7 @@ with (APP) {
   setInterval(() => { if (APP.tab === 'ai' && ME && ME.perms.has('ai.ceo') && !document.hidden) { SF.at = 0; renderStaff().catch(() => {}); } }, 6e4);
 
   /* ---------- 대표이사 일정 (ai_schedule) → 대시보드 업무 캘린더 ----------
-     비서실장 한결이 넣고 고친다. 포털에서는 보기만. app.js renderCal/calDay 가 window.CAL_EXTRA 를 부른다. */
+     비서실장 울트론이 넣고 고친다. 포털에서는 보기만. app.js renderCal/calDay 가 window.CAL_EXTRA 를 부른다. */
   const SC = {rows: [], at: 0, err: ''};
   const kd = s => new Date(s).toLocaleDateString('sv', {timeZone: 'Asia/Seoul'});
   const kt = s => new Date(s).toLocaleTimeString('sv', {timeZone: 'Asia/Seoul'}).slice(0, 5);
@@ -481,7 +481,7 @@ with (APP) {
     const r = SC.rows.find(x => x.id === id); if (!r) return;
     const fm = $('#dlgForm');
     fm.innerHTML = `<h3>${H(r.title)}</h3><p class="desc"><b>${H(kd(r.starts_at))} · ${H(scTime(r))}</b>${r.place ? `<br>장소: ${H(r.place)}` : ''}${r.memo ? `<br>${H(r.memo)}` : ''}<br>상태: ${H(r.status)}</p>
-      <p class="hint">대표이사 일정 · 비서실장 한결이 관리합니다. 바꾸거나 취소하려면 한결에게 말씀하세요.</p>
+      <p class="hint">대표이사 일정 · 비서실장 울트론이 관리합니다. 바꾸거나 취소하려면 울트론에게 말씀하세요.</p>
       <div class="btns"><span></span><div><button value="cancel" class="ghost">닫기</button></div></div>`;
     fm.onsubmit = null;
     if (!$('#dlg').open) $('#dlg').showModal();
@@ -492,7 +492,7 @@ with (APP) {
     dayList: ds => {
       if (!ME || !ME.perms.has('ai.ceo')) return '';
       const L = scDay(ds); if (!L.length) return '';
-      return `<section class="cd-sec"><h4>내 일정 <span class="hint">${L.length}건 · 한결이 관리</span></h4><div class="cl-list">${L.map(r => `<button type="button" class="cl ceo-cl" data-ceo="${H(r.id)}"><i aria-hidden="true"></i><span><b>${H(r.title)}</b><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}${r.status === '완료' ? ' · 끝남' : ''}</small></span></button>`).join('')}</div></section>`;
+      return `<section class="cd-sec"><h4>내 일정 <span class="hint">${L.length}건 · 울트론이 관리</span></h4><div class="cl-list">${L.map(r => `<button type="button" class="cl ceo-cl" data-ceo="${H(r.id)}"><i aria-hidden="true"></i><span><b>${H(r.title)}</b><small>${H(scTime(r))}${r.place ? ' · ' + H(r.place) : ''}${r.status === '완료' ? ' · 끝남' : ''}</small></span></button>`).join('')}</div></section>`;
     },
     bind: root => root.querySelectorAll('[data-ceo]').forEach(b => b.onclick = e => { e.stopPropagation(); openSched(b.dataset.ceo); }),
   };
