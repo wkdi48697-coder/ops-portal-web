@@ -100,23 +100,25 @@ with (APP) {
   /* ---------- 대시보드 'AI 직원 현황' 카드 ----------
      ai_activity(작업 기록)의 직원별 마지막 줄 + 승인 대기 + 마지막 브리핑. 1분마다 새로 받는다. */
   const STAFF = [
-    {k: '비서실장', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑'},
-    {k: '발주', name: '채움', role: '발주', next: '매주 월 10:30 미발주 점검'},
-    {k: '취합', name: '모아', role: '취합', next: '격주 월 11:00 학습 업데이트'},
-    {k: '검수', name: '꼼꼼', role: '검수', next: '다른 직원 작업 뒤 수치 검수'},
-    {k: '정산', name: '맞춤', role: '정산', next: '2단계 예정'},
+    {k: '비서실장', ex: '내일 오후 2시 강동구청점 방문 일정 잡아 줘', name: '한결', role: '비서실장', next: '매일 10:00 아침 브리핑'},
+    {k: '발주', ex: '이번 주 가맹점 미발주 매장 다시 봐 줘', name: '채움', role: '발주', next: '매주 월 10:30 미발주 점검'},
+    {k: '취합', ex: '어제 매출이 빠진 매장 찾아 줘', name: '모아', role: '취합', next: '격주 월 11:00 학습 업데이트'},
+    {k: '검수', ex: '지난주 승인 요청 숫자 다시 맞춰 봐 줘', name: '꼼꼼', role: '검수', next: '다른 직원 작업 뒤 수치 검수'},
+    {k: '정산', ex: '', name: '맞춤', role: '정산', next: '2단계 예정'},
   ];
-  const SF = {at: 0, act: [], actErr: '', open: [], lastReq: {}, brief: null, busy: null};
+  const SF = {at: 0, act: [], actErr: '', open: [], lastReq: {}, brief: null, busy: null, reqs: [], reqErr: ''};
   const ago = s => { const m = Math.round((Date.now() - new Date(s)) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
   async function loadStaff(force){
     if (!force && Date.now() - SF.at < 6e4) return;
     if (SF.busy) return SF.busy;
     SF.busy = (async () => {
-      const [a, o, r, b] = await Promise.all([
+      const [a, o, r, b, q] = await Promise.all([
         SBC.from('ai_activity').select('staff, task, phase, summary, output, run_id, created_at').order('created_at', {ascending: false}).limit(300),
         SBC.from('ai_approvals').select('id, staff').eq('status', '대기'),
         SBC.from('ai_approvals').select('staff, title, created_at').order('created_at', {ascending: false}).limit(100),
-        SBC.from('ai_briefs').select('date, created_at').order('date', {ascending: false}).limit(1)]);
+        SBC.from('ai_briefs').select('date, created_at').order('date', {ascending: false}).limit(1),
+        SBC.from('ai_requests').select('*').order('created_at', {ascending: false}).limit(100)]);
+      SF.reqErr = q.error ? q.error.message : ''; SF.reqs = q.data || [];
       SF.actErr = a.error ? a.error.message : ''; SF.act = a.data || [];
       SF.open = o.data || []; SF.lastReq = {};
       (r.data || []).forEach(x => { if (!SF.lastReq[x.staff]) SF.lastReq[x.staff] = x; });
@@ -156,17 +158,61 @@ with (APP) {
     await loadStaff();
     const cards = STAFF.map(st => {
       const S = staffState(st);
-      return `<div class="ai-sc s-${S.cls}">
+      const rq = SF.reqs.filter(x => x.staff === st.k && ['대기', '진행 중'].includes(x.status)).length;
+      return `<div class="ai-sc s-${S.cls}" role="button" tabindex="0" data-staff="${H(st.k)}" aria-label="${H(st.name)} 자세히 보기·업무 맡기기">
         <div class="ai-sc-h"><b>${H(st.name)}</b><small>${H(st.role)}</small><span class="ai-sc-st">${H(S.state)}</span></div>
         <div class="ai-sc-t">${S.task ? H(S.task) : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}${S.when ? ` <small>${H(ago(S.when))}</small>` : ''}</div>
         ${S.sum ? `<p class="ai-sc-s">${H(S.sum)}</p>` : ''}
         ${S.prev ? `<p class="ai-sc-s hint">직전: ${H(S.prev.task)} ${H(S.prev.phase)} · ${H(ago(S.prev.created_at))}</p>` : ''}
         <div class="ai-sc-o">${outHtml(S.out, st)}</div>
-        <small class="ai-sc-n">${H(st.next)}</small>
+        <small class="ai-sc-n">${H(st.next)}${rq ? ` · 맡긴 일 ${rq}건` : ''}</small>
       </div>`;
     }).join('');
     box.innerHTML = `<div class="card-h"><h3>AI 직원 현황</h3><span class="hint">${SF.actErr ? '작업 기록표 연결 전: 브리핑·승인 요청 기록만 보여 줍니다' : SF.at ? '갱신 ' + new Date(SF.at).toTimeString().slice(0, 5) : ''}</span></div><div class="ai-sc-row">${cards}</div>`;
-    box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => DR.go(b.dataset.go));
+    box.querySelectorAll('[data-go]').forEach(b => b.onclick = e => { e.stopPropagation(); DR.go(b.dataset.go); });
+    box.querySelectorAll('[data-staff]').forEach(c => { c.onclick = () => openStaff(c.dataset.staff); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStaff(c.dataset.staff); } }; });
+  }
+
+  /* ---------- 직원 상세 창: 지금 하는 일 · 최근 작업 · 맡긴 일 · 업무 맡기기 ----------
+     맡기기·취소는 portal_ai_request / portal_ai_request_cancel (대표이사만). 한결이 평일 9–18시 매시 정각에 확인한다. */
+  const REQ_CLS = {'대기': 'wait', '진행 중': 'run', '완료': 'ok', '실패': 'bad', '취소': 'off'};
+  const nextCheck = () => {
+    const d = new Date(new Date().toLocaleString('en-US', {timeZone: 'Asia/Seoul'})), h = d.getHours(), wd = d.getDay();
+    if (wd >= 1 && wd <= 5 && h < 18) return h < 9 ? '오늘 09시' : `${h + 1}시`;
+    return wd === 5 || wd === 6 || wd === 0 ? '월요일 09시' : '내일 09시';
+  };
+  function openStaff(k){
+    const st = STAFF.find(x => x.k === k); if (!st) return;
+    const S = staffState(st), rows = SF.act.filter(x => x.staff === k).slice(0, 10), reqs = SF.reqs.filter(x => x.staff === k).slice(0, 15);
+    const wait = SF.open.filter(x => x.staff === k).length, can = k !== '정산' && !SF.reqErr;
+    const fm = $('#dlgForm');
+    fm.innerHTML = `<div class="ai-sd">
+      <div class="ai-sd-h"><div><b>${H(st.name)}</b> <small>${H(st.role)}</small></div><span class="ai-sc-st s-${S.cls}">${H(S.state)}</span></div>
+      <section><h4>지금</h4><p>${S.task ? `<b>${H(S.task)}</b>${S.when ? ` <small class="hint">${H(ago(S.when))}</small>` : ''}` : '<span class="hint">아직 남긴 작업 기록이 없습니다</span>'}</p>${S.sum ? `<p class="hint">${H(S.sum)}</p>` : ''}
+        <div class="ai-sc-o">${outHtml(S.out, st)}</div><p class="hint">${H(st.next)}</p></section>
+      <section><h4>업무 맡기기</h4>${can ? `<textarea id="sdBody" rows="3" maxlength="2000" placeholder="예: ${H(st.ex)}"></textarea>
+        <p class="hint">${H(nextCheck())}에 한결이 확인해 ${H(st.name)}에게 맡깁니다(평일 9–18시 매시). 발주 전송·상신처럼 승인이 필요한 일은 승인 요청으로 돌아옵니다.</p>
+        <div class="ai-act"><span></span><button type="button" id="sdSend">맡기기</button></div>`
+        : `<p class="hint">${k === '정산' ? '정산 직원은 2단계에 생깁니다.' : '업무함이 아직 연결되지 않았습니다.'}</p>`}</section>
+      <section><h4>맡긴 일 <span class="hint">${reqs.length}건</span></h4>${reqs.length ? `<div class="ai-sd-list">${reqs.map(r => `<div class="ai-sd-req r-${REQ_CLS[r.status] || 'off'}"><div><span class="ai-sd-tag">${H(r.status)}</span> <small class="hint">${H(ago(r.created_at))}</small>${r.status === '대기' ? ` <button type="button" class="ghost ai-sd-cancel" data-cancel="${H(r.id)}">취소</button>` : ''}</div><p>${H(r.body)}</p>${r.result ? `<p class="ai-sd-res">${H(r.result)}</p>` : ''}</div>`).join('')}</div>` : '<p class="hint">맡긴 일이 없습니다</p>'}</section>
+      <section><h4>최근 작업 기록 <span class="hint">${rows.length}건</span></h4>${rows.length ? `<table class="ai-sd-tb"><tbody>${rows.map(x => `<tr><td>${H(new Date(x.created_at).toLocaleString('sv', {timeZone: 'Asia/Seoul'}).slice(5, 16))}</td><td>${H(x.task)}</td><td class="p-${x.phase === '실패' ? 'bad' : x.phase === '시작' ? 'run' : 'ok'}">${H(x.phase)}</td><td>${H(x.summary || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">기록이 없습니다</p>'}</section>
+    </div>
+    <div class="btns"><span></span><div><button value="cancel" class="ghost" formnovalidate>닫기</button></div></div>`;
+    fm.onsubmit = null;
+    fm.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { $('#dlg').close(); DR.go(b.dataset.go); });
+    const send = $('#sdSend');
+    if (send) send.onclick = async () => {
+      const body = $('#sdBody').value.trim(); if (!body) { $('#sdBody').focus(); return; }
+      send.disabled = true;
+      try { await rpc('portal_ai_request', {p_staff: k, p_body: body}); toast(`${st.name}에게 맡겼습니다. ${nextCheck()}에 시작합니다.`); SF.at = 0; await loadStaff(true); openStaff(k); renderStaff().catch(() => {}); }
+      catch (e) { toast('맡기지 못했습니다: ' + (e.message || e)); send.disabled = false; }
+    };
+    fm.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await rpc('portal_ai_request_cancel', {p_id: b.dataset.cancel}); toast('취소했습니다.'); await loadStaff(true); openStaff(k); renderStaff().catch(() => {}); }
+      catch (e) { toast('취소하지 못했습니다: ' + (e.message || e)); b.disabled = false; }
+    });
+    if (!$('#dlg').open) $('#dlg').showModal();
   }
   const prevRender = window.DR_RENDER;
   window.DR_RENDER = () => { if (prevRender) prevRender(); if (APP.tab === 'dash') renderStaff().catch(e => console.error(e)); };

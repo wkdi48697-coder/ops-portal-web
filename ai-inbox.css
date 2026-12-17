@@ -38,3 +38,24 @@
 .ct.ceo-ev .ct-who{color:var(--tone-dark-ink2)}
 .ct.ceo-ev.done{opacity:.55}
 .cl.ceo-cl{--tc:var(--ink)}
+/* 직원 카드 → 상세 창 */
+.ai-sc[role=button]{cursor:pointer;transition:transform .15s,box-shadow .15s}
+.ai-sc[role=button]:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.ai-sc[role=button]:focus-visible{outline:2px solid var(--brand,#2f5bff);outline-offset:2px}
+.ai-sd{display:grid;gap:14px;min-width:min(560px,86vw)}
+.ai-sd-h{display:flex;justify-content:space-between;align-items:center}
+.ai-sd-h b{font-size:18px}
+.ai-sd section h4{margin:0 0 6px}
+.ai-sd textarea{width:100%;box-sizing:border-box}
+.ai-sd-list{display:grid;gap:8px;max-height:260px;overflow:auto}
+.ai-sd-req{border-left:3px solid var(--line);padding:6px 10px;background:var(--soft,rgba(0,0,0,.03))}
+.ai-sd-req p{margin:4px 0 0;white-space:pre-wrap}
+.ai-sd-req.r-wait{border-color:var(--warn,#f5a700)}.ai-sd-req.r-run{border-color:var(--brand,#2f5bff)}
+.ai-sd-req.r-ok{border-color:var(--good,#16a34a)}.ai-sd-req.r-bad{border-color:var(--crit,#e5484d)}.ai-sd-req.r-off{opacity:.6}
+.ai-sd-tag{font-weight:600;font-size:12px}
+.ai-sd-res{color:var(--ink2,inherit)}
+.ai-sd-cancel{padding:2px 8px;font-size:12px}
+.ai-sd-tb{width:100%;border-collapse:collapse;font-size:13px}
+.ai-sd-tb td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
+.ai-sd-tb td:first-child{white-space:nowrap;color:var(--ink2,inherit)}
+.ai-sd-tb .p-bad{color:var(--crit,#e5484d)}.ai-sd-tb .p-run{color:var(--brand,#2f5bff)}
