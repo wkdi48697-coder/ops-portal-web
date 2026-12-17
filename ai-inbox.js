@@ -25,6 +25,8 @@ with (APP) {
     if (!ST.brief && ST.briefs[0]) ST.brief = ST.briefs[0].date;
     const lab = document.querySelector('#tabs [data-tab="ai"] span');
     if (lab) lab.textContent = ST.open.length ? `내 ERP (승인 ${ST.open.length})` : '내 ERP';
+    const ln = document.querySelector('#erpLink span');
+    if (ln) ln.textContent = ST.open.length ? `내 ERP 열기 (승인 ${ST.open.length})` : '내 ERP 열기';
   }
 
   async function showBrief(d){
@@ -96,7 +98,9 @@ with (APP) {
   DR.tab({id: 'ai', label: '내 ERP', render,
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="M8 9.5h8M8 13h5"/><path d="m13.5 16.5 1.7 1.7 3.3-3.4"/></svg>'});
   const btn = document.querySelector('#tabs [data-tab="ai"]');
-  btn.dataset.perm = 'ai.ceo'; btn.classList.add('hidden');
+  // AI 직원은 내 ERP 앱(?app=erp)에서만 연다. 운영 포털에서는 이 메뉴를 늘 숨기고(ai.erp 권한은 앱에서만 준다),
+  // 대표이사에게는 내 ERP를 새 창으로 여는 링크만 둔다.
+  btn.dataset.perm = 'ai.erp'; btn.classList.add('hidden');
   const dot = btn.querySelector('.dr-new'); if (dot) dot.remove();
   // 메뉴 순서: 대시보드 바로 다음
   const dash = document.querySelector('#tabs [data-tab="dash"]'); if (dash) dash.after(btn);
@@ -292,13 +296,23 @@ with (APP) {
   const ERP = document.documentElement.dataset.app === 'erp';
   // 주소가 이미 #ai 여도 메뉴가 켜지기 전에 대시보드가 먼저 그려졌을 수 있어, 켜진 화면을 보고 내 ERP를 직접 누른다
   const erpOnly = () => { const on = document.querySelector('#tabs button.on'); if (!on || on.dataset.tab !== 'ai' || location.hash.slice(1).split('/')[0] !== 'ai') DR.go('ai'); };
+  // 운영 포털: 대표이사에게만 내 ERP를 새 창으로 여는 링크 (메뉴 자리는 대시보드 바로 다음)
+  const erpLink = () => {
+    if (document.getElementById('erpLink')) return;
+    const a = document.createElement('button');   // 메뉴 모양(.tabs button)을 그대로 쓰려고 button, data-tab 은 없다
+    a.type = 'button'; a.id = 'erpLink'; a.className = btn.className.replace(/\b(hidden|on)\b/g, '').trim();
+    a.title = '내 ERP(AI 직원·내 일정·승인)를 새 창으로 엽니다';
+    a.onclick = () => { const w = window.open('./?app=erp#ai', 'erp'); if (w) w.focus(); else location.href = './?app=erp#ai'; };
+    a.innerHTML = btn.innerHTML; const sp = a.querySelector('span'); if (sp) sp.textContent = '내 ERP 열기';
+    (document.querySelector('#tabs [data-tab="dash"]') || btn).after(a);
+  };
   const check = setInterval(async () => {
     if (!ME || !ORG) return;
     clearInterval(check);
     let ceo = false;
     try { ceo = await rpc('ai_is_ceo', {}) === true; } catch (e) {}
-    if (ceo) { ME.perms.add('ai.ceo'); await load(); await refreshSched(); renderAll(); const old = $('#tab-dash #aiStaff'); if (old) old.remove(); }
-    if (!ERP) return;
+    if (ceo) { ME.perms.add('ai.ceo'); if (ERP) ME.perms.add('ai.erp'); await load(); await refreshSched(); renderAll(); const old = $('#tab-dash #aiStaff'); if (old) old.remove(); }
+    if (!ERP) { if (ceo) erpLink(); return; }
     // 내 ERP 전용 앱: 다른 화면으로 가지 않게 늘 내 ERP에 둔다
     if (ceo) { addEventListener('hashchange', erpOnly); erpOnly(); return; }
     document.querySelector('main').innerHTML = `<div class="card erp-deny"><h3>대표이사 계정만 쓸 수 있습니다</h3><p class="hint">내 ERP는 대표이사 전용입니다. 다른 계정은 운영 포털을 쓰세요.</p><p><a href="./">운영 포털로 가기</a></p></div>`;
