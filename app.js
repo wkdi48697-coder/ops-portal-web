@@ -2052,7 +2052,7 @@ async function loadData(){
    숨길 메뉴만 적어 두므로 나중에 새 메뉴가 생기면 처음엔 모두에게 보인다.
    메뉴를 숨겨도 자료 자체를 막는 것은 아니다 — 자료는 여전히 직급 권한과 슈퍼베이스가 막는다. */
 const MENU_ALL = r => ['admin', 'head'].includes(r);
-const menuTabs = () => [...document.querySelectorAll('#tabs [data-tab]')].filter(b => !['settings', 'help'].includes(b.dataset.tab))
+const menuTabs = () => [...document.querySelectorAll('#tabs [data-tab]')].filter(b => !['settings', 'help', 'ai'].includes(b.dataset.tab))
   .map(b => ({id: b.dataset.tab, name: b.textContent.trim(), perm: b.dataset.perm || ''}));
 const roleHas = (role, perm) => !perm || (PERMS[role] || []).includes(perm) || (perm === 'task.view' && role !== 'staff');
 const menuOff = (role, user_id) => { const M = (ORG && ORG.menus) || {roles: {}, users: {}}, u = M.users[user_id]; return Array.isArray(u) ? u : Array.isArray(M.roles[role]) ? M.roles[role] : []; };

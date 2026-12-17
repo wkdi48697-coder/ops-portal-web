@@ -1,0 +1,16 @@
+/* AI 보고·승인 (ai-inbox.js) */
+.ai-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.ai-done-card{grid-column:1/-1}
+@media(max-width:900px){.ai-grid{grid-template-columns:1fr}}
+.ai-req{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:10px;background:var(--bg)}
+.ai-req-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ai-req-h small{color:var(--ink3)}
+.ai-req-h h4{margin:2px 0 0;font-size:15px}
+.ai-rv{flex:none;font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.ai-rv.ok{color:var(--good);background:var(--goodbg)}.ai-rv.bad{color:var(--crit);background:var(--critbg)}.ai-rv.wait{color:var(--warn);background:var(--warnbg)}
+.ai-draft{margin:10px 0 4px;max-height:320px;overflow:auto}
+.ai-review{margin:6px 0}.ai-review summary{cursor:pointer;color:var(--ink2);font-size:13px}
+.ai-act{display:flex;gap:8px;margin-top:10px;align-items:center}
+.ai-act input{flex:1;min-width:0}
+.ai-st{font-weight:600}.ai-st.st-yes{color:var(--good)}.ai-st.st-no{color:var(--crit)}
+#aiBrief{min-height:120px}
