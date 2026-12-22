@@ -377,11 +377,11 @@ html[data-theme="dark"] .nt{--ink:#f2f2f2;--sub:#9a9a9a;--line:#2a2a2a;--soft:#1
 .nt-w.flash{box-shadow:0 0 0 2px var(--ink)}
 .nt-w h2{margin:0 0 12px;font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px}.nt-w h2>span:last-child{color:var(--sub);font-weight:400;text-align:right}
 .nt-w.c12{grid-column:1/-1}.nt-w.c7{grid-column:span 7}.nt-w.c5{grid-column:span 5}.nt-w.c4{grid-column:span 4}.nt-w.c3{grid-column:span 3}
-.nt-empty{margin:0;color:var(--sub);font-size:14px}.nt-s{color:var(--sub)}
+.nt-none{margin:0;color:var(--sub);font-size:14px}.nt-s{color:var(--sub)}
 .nt-num{font-variant-numeric:tabular-nums}
-.rd{display:inline-block;height:1.15em;line-height:1.15em;overflow:hidden;vertical-align:top}
-.rd>span{display:flex;flex-direction:column;transform:translateY(0);transition:transform .45s var(--mv)}  /* M29 */
-.nt-w.in .rd>span{transform:translateY(calc(var(--d)*-1.15em))}
+.nt-rd{display:inline-block;height:1.15em;line-height:1.15em;overflow:hidden;vertical-align:top}
+.nt-rd>span{display:flex;flex-direction:column;transform:translateY(0);transition:transform .45s var(--mv)}  /* M29 */
+.nt-w.in .nt-rd>span{transform:translateY(calc(var(--d)*-1.15em))}
 .nt-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0}.nt-kpi>div{padding:14px 18px;border-right:1px solid var(--soft);min-width:0}.nt-kpi>div:last-child{border:0}
 .nt-kpi dt{font-size:12px;color:var(--sub)}.nt-kpi dd{margin:2px 0 0;font-size:21px;font-weight:750;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nt-kpi em{font-style:normal;font-size:12px;font-weight:700;margin-left:6px}.nt-kpi em.neg,.nt-big .d.neg{text-decoration:underline}
@@ -395,8 +395,8 @@ html[data-theme="dark"] .nt{--ink:#f2f2f2;--sub:#9a9a9a;--line:#2a2a2a;--soft:#1
 .nt-flow small{display:block;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}.nt-flow b{display:block;font-size:20px;letter-spacing:-.02em}
 .nt-flow span{display:block;font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nt-flow .hot{background:var(--ink);color:var(--inv);border-color:var(--ink)}.nt-flow .hot small,.nt-flow .hot span{color:var(--inv);opacity:.75}
-.nt-flow .hot::before{content:"";position:absolute;inset:-1px;border-radius:10px;border:2px solid var(--ink);animation:ntPulse 1.6s ease-out infinite;pointer-events:none}  /* M04 */
-@keyframes ntPulse{from{opacity:.5;transform:scale(1)}to{opacity:0;transform:scale(1.08,1.3)}}
+.nt-flow .hot::before{content:"";position:absolute;inset:-1px;border-radius:10px;border:2px solid var(--ink);animation:erpPulse 1.6s ease-out infinite;pointer-events:none}  /* M04 */
+@keyframes erpPulse{from{opacity:.5;transform:scale(1)}to{opacity:0;transform:scale(1.08,1.3)}}
 .nt-line{display:block;width:100%;height:170px}.nt-line line{stroke:var(--soft);vector-effect:non-scaling-stroke}
 .nt-axis{display:flex;justify-content:space-between;margin:6px 0 0;font-size:11px;color:var(--sub)}
 .nt-don{position:relative;width:160px;margin:0 auto}.nt-don svg{display:block;width:100%}.nt-don circle{fill:none;stroke-width:18}
@@ -451,7 +451,7 @@ html[data-theme="dark"] .nt{--ink:#f2f2f2;--sub:#9a9a9a;--line:#2a2a2a;--soft:#1
 @media(max-width:560px){.nt-grid{padding:10px;gap:10px}.nt-kpi{grid-template-columns:1fr 1fr}.nt-kpi>div:nth-child(2){border-right:0}.nt-kpi>div:nth-child(-n+2){border-bottom:1px solid var(--soft)}.nt-at{display:none}.nt-book{border-radius:12px}.nt-kpi dd{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.nt *,.nt *::before,.nt *::after{animation:none!important;transition:none!important}.nt-h1 .wd>span{transform:none}.nt-w{opacity:1;transform:none}.nt-spark,.nt-line{clip-path:none}}
 
-.rd i{display:block;height:1.15em;font-style:normal;text-align:center}
+.nt-rd i{display:block;height:1.15em;font-style:normal;text-align:center}
 .nt-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .nt .nt-pri{background:var(--ink);color:var(--inv);border:1px solid var(--ink)}.nt .nt-gh{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
 html[data-app="erp"] .npcal-nav button,html[data-app="erp"] .ap-meta button,html[data-app="erp"] .og-flag,html[data-app="erp"] .ap-memo-t{min-height:40px}
