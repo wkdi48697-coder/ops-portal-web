@@ -302,7 +302,7 @@ with (APP) {
     const a = document.createElement('button');   // 메뉴 모양(.tabs button)을 그대로 쓰려고 button, data-tab 은 없다
     a.type = 'button'; a.id = 'erpLink'; a.className = btn.className.replace(/\b(hidden|on)\b/g, '').trim();
     a.title = '내 ERP(AI 직원·내 일정·승인)를 새 창으로 엽니다';
-    a.onclick = () => { const w = window.open('./?app=erp#ai', 'erp'); if (w) w.focus(); else location.href = './?app=erp#ai'; };
+    a.onclick = () => { const u = 'https://dailybeer-my-erp.netlify.app/#ai'; const w = window.open(u, 'erp'); if (w) w.focus(); else location.href = u; };
     a.innerHTML = btn.innerHTML; const sp = a.querySelector('span'); if (sp) sp.textContent = '내 ERP 열기';
     (document.querySelector('#tabs [data-tab="dash"]') || btn).after(a);
   };

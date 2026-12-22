@@ -5,9 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>직영·가맹운영본부 포털</title>
 <link rel="manifest" href="manifest.webmanifest">
-<script>/* 내 ERP 전용 앱: 주소에 ?app=erp 가 있으면 대표이사 화면(내 ERP)만 보이는 따로 쓰는 앱으로 연다 (erp/ 에서 넘어옴) */
-if (new URLSearchParams(location.search).get('app') === 'erp') { document.documentElement.dataset.app = 'erp'; document.title = '내 ERP';
-  document.querySelector('link[rel=manifest]').href = 'erp.webmanifest'; }</script>
+<script>/* 내 ERP는 따로 떨어진 사이트다. 예전 주소로 들어오면 그쪽으로 보낸다 */
+if (new URLSearchParams(location.search).get('app') === 'erp') location.replace('https://dailybeer-my-erp.netlify.app/#ai');</script>
 <meta name="theme-color" content="#141414">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -382,7 +381,7 @@ if (new URLSearchParams(location.search).get('app') === 'erp') { document.docume
 <script src="drafts/quad.js?v=20261211all"></script>
 <script src="drafts/visit.js?v=20261211all"></script>
 <script src="help.js?v=20261211help"></script>
-<script src="ai-inbox.js?v=20261217split"></script>
+<script src="ai-inbox.js?v=20261222nf"></script>
 <script src="notify.js?v=20261211push"></script>
 <script src="theme.js?v=20261217app"></script>
 </body>
